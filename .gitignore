@@ -1,0 +1,7 @@
+# never commit real shop data
+*.xlsx
+*.xls
+*.csv
+cairokka-backup-*.json
+data/
+__pycache__/
