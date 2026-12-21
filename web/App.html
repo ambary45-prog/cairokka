@@ -99,7 +99,7 @@
     return '<div class="chart">' + rows.map(function (r) {
       var h = r.amount / max * 100, p = r.amount ? Math.max(0, r.profit) / r.amount * 100 : 0;
       return '<div title="' + esc(r.key) + ' | المبيعات ' + r.amount + ' | الربح ' + r.profit + '"><i style="height:' + h + '%"><b style="height:' + p + '%"></b></i><span>' + esc(label(r.key)) + '</span></div>';
-    }).join('') + '</div><div class="legend"><i style="background:var(--gold)"></i>المبيعات<i style="background:var(--brown)"></i>مجمل الربح</div>';
+    }).join('') + '</div><div class="legend"><i style="background:var(--orange)"></i>المبيعات<i style="background:var(--green)"></i>مجمل الربح</div>';
   }
 
   function exportXlsx(name, header, rows) {
