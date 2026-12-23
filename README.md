@@ -10,7 +10,7 @@ Arabic (right-to-left) web app. The website is in `docs/`; the optional shared d
 | المسؤول الإداري (admin) | add recipes, purchase invoices and raw material prices; import those from Excel; see selling-price suggestions. No sales or profit reports |
 | موظف الجرد (staff) | enter the stocktake for today or yesterday; sees material names and units only |
 
-Each has its own password. If you set up before the admin login existed, the manager adds its password in الإعدادات (shared mode: the ☕ كايروكا menu). Each password is (8 characters or more). Ten wrong attempts block that login for 15 minutes.
+Each has its own password. If you set up before the admin login existed, the manager adds its password in الإعدادات (shared mode: the ☕ كايروكا menu). Passwords need 8 characters or more. Ten wrong attempts block that login for 15 minutes.
 
 ## Two ways to run it
 
