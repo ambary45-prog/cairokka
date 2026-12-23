@@ -92,7 +92,11 @@
     if (!rows.length) return '<div class="empty">' + (empty || 'لا توجد بيانات') + '</div>';
     return '<div class="scroll"><table><thead><tr>' + cols.map(function (c) { return '<th>' + c[0] + '</th>'; }).join('') +
       '</tr></thead><tbody>' + rows.map(function (r, i) {
-        return '<tr>' + cols.map(function (c) { return '<td>' + c[1](r, i) + '</td>'; }).join('') + '</tr>';
+        return '<tr>' + cols.map(function (c) {
+          var v = c[1](r, i);
+          // data-label يظهر اسم العمود على الموبايل
+          return '<td data-label="' + c[0] + '"' + (/<input/.test(v) ? ' class="wide"' : '') + '><span>' + v + '</span></td>';
+        }).join('') + '</tr>';
       }).join('') + '</tbody></table></div>';
   }
   function card(title, body) { return '<div class="card">' + (title ? '<h2>' + title + '</h2>' : '') + body + '</div>'; }
@@ -667,9 +671,9 @@
       return call('table', { key: key }).then(function (rows) {
         var cols = BOOT.tables[key].cols;
         function tr(r) {
-          var extra = key === 'items' ? '<td>' + num(r.cost) + '</td><td>' + (r.price && r.cost != null ? pct((r.price - r.cost) / r.price * 100) : '—') + '</td>' : '';
+          var extra = key === 'items' ? '<td data-label="تكلفة الوصفة">' + num(r.cost) + '</td><td data-label="هامش الربح">' + (r.price && r.cost != null ? pct((r.price - r.cost) / r.price * 100) : '—') + '</td>' : '';
           return '<tr>' + cols.map(function (c) {
-            return '<td><input data-k="' + c[0] + '" ' + (c[2] === 'num' ? 'type="number" step="any" min="0"' : '') + ' value="' + esc(r[c[0]]) + '"></td>';
+            return '<td data-label="' + c[1] + '"><input data-k="' + c[0] + '" ' + (c[2] === 'num' ? 'type="number" step="any" min="0"' : '') + ' value="' + esc(r[c[0]]) + '"></td>';
           }).join('') + extra + '<td><button class="btn alt" data-del>حذف</button></td></tr>';
         }
         view.innerHTML = '<div class="bar">' + Object.keys(names).map(function (k) {
@@ -801,8 +805,14 @@
   }
 
   /* ---------- التشغيل ---------- */
+  function menu(open) {
+    $('#side').classList.toggle('open', open);
+    $('#menu').setAttribute('aria-expanded', open);
+  }
   function go(p) {
     seq++;
+    menu(false);
+    window.scrollTo(0, 0);
     $$('#nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.p === p); });
     $('#title').textContent = PAGES.filter(function (x) { return x[0] === p; })[0][1];
     view.innerHTML = '<div class="empty">جارٍ التحميل…</div>';
@@ -831,6 +841,7 @@
   }
 
   $('#logo').src = LOGO;
+  $('#menu').onclick = function () { menu(!$('#side').classList.contains('open')); };
   showLogin();
 })();
 </script>

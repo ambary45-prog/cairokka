@@ -27,7 +27,7 @@ h2 { font-size: 16px; margin: 0 0 10px; }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .kpi { background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--orange); border-radius: 12px; padding: 12px 14px; }
 .kpi b { display: block; font-size: 22px; margin: 4px 0; }
-.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 16px; }
 .cols > .card { margin: 0 0 16px; }
 .scroll { overflow-x: auto; max-height: 65vh; overflow-y: auto; }
 table { width: 100%; border-collapse: collapse; }
@@ -58,15 +58,6 @@ input, select { font: inherit; color: var(--green); border: 1px solid #b9c3bc; b
 #toast { position: fixed; bottom: 20px; left: 20px; max-width: 460px; background: var(--green); color: #fff; padding: 12px 18px; border-radius: 10px; border-inline-start: 5px solid var(--orange); display: none; z-index: 9; }
 #toast.err { background: var(--bad); }
 .empty { text-align: center; padding: 30px; color: var(--muted); }
-@media (max-width: 760px) {
-  body { display: block; }
-  #side { width: auto; }
-  .brand img { width: 90px; height: 90px; }
-  nav { display: flex; overflow-x: auto; }
-  nav button { width: auto; white-space: nowrap; }
-  main { padding: 14px; }
-  .cols, .matrix { grid-template-columns: 1fr; }
-}
 @media print {
   #side, .bar, #banner, #toast { display: none !important; }
   body { display: block; background: #fff; }
@@ -78,13 +69,58 @@ input, select { font: inherit; color: var(--green); border: 1px solid #b9c3bc; b
 #gate form { display: flex; flex-direction: column; gap: 12px; text-align: start; }
 body.locked #gate { display: block; }
 body.locked #side, body.locked main { display: none; }
+#menu { display: none; }
+/* ---------- الموبايل ---------- */
+@media screen and (max-width: 760px) {
+  body { display: block; }
+  #side { width: auto; position: sticky; top: 0; z-index: 8; border-inline-end: 0; border-bottom: 3px solid var(--orange); }
+  .brand { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; }
+  .brand img { width: 52px; height: 52px; border-width: 2px; }
+  #menu { display: block; font: inherit; font-size: 16px; min-height: 44px; padding: 6px 16px; color: #fff; background: none; border: 1px solid var(--orange); border-radius: 8px; }
+  nav { display: none; max-height: calc(100vh - 70px); overflow-y: auto; }
+  #side.open nav { display: block; }
+  nav button { min-height: 44px; font-size: 16px; }
+  main { padding: 12px 10px 90px; }
+  h1 { font-size: 20px; }
+  .card { padding: 12px; }
+  .cols, .matrix { grid-template-columns: minmax(0, 1fr); }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .kpi { padding: 10px; }
+  .kpi b { font-size: 18px; }
+  /* 16px يمنع التكبير التلقائي في آيفون عند الكتابة */
+  input, select { font-size: 16px; min-height: 44px; max-width: 100%; }
+  input[type=checkbox] { min-height: 0; }
+  input[type=file] { width: 100%; }
+  .btn { min-height: 44px; }
+  .bar label { flex: 1 1 140px; min-width: 0; }
+  .bar label input, .bar label select, #gate input, #gate select { width: 100%; }
+  /* كل صف في الجدول يصبح بطاقة */
+  .scroll { max-height: none; overflow: visible; }
+  table, tbody { display: block; }
+  thead { display: none; }
+  tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; border: 1px solid var(--line); border-inline-start: 4px solid var(--orange); border-radius: 10px; padding: 10px; margin-bottom: 8px; }
+  tbody tr[hidden] { display: none; }
+  td { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 0; border: 0; white-space: normal; overflow-wrap: anywhere; }
+  td::before { content: attr(data-label); font-size: 11px; color: var(--muted); }
+  td:first-child { grid-column: 1 / -1; font-weight: 700; font-size: 15px; }
+  td input { min-width: 0; font-weight: 400; }
+  td.wide { grid-column: 1 / -1; }
+  /* الجرد: الخامة ووحدتها في سطر واحد لتسريع الإدخال */
+  tbody tr:has(td.wide) td:first-child { grid-column: auto; }
+  tbody tr:has(td.wide) td::before { display: none; }
+  .chart { gap: 2px; height: 140px; }
+  .chart div { min-width: 0; }
+  .chart div:nth-child(even) span { visibility: hidden; }
+  #toast { left: 10px; right: 10px; max-width: none; bottom: 12px; }
+  body.locked { padding: 12px 0; }
+}
 </style>
 
 </head>
 <body class="locked">
   <div id="gate"></div>
   <aside id="side">
-    <div class="brand"><img id="logo" alt="Cairokka"></div>
+    <div class="brand"><img id="logo" alt="Cairokka"><button id="menu" type="button" aria-expanded="false">☰ القائمة</button></div>
     <nav id="nav"></nav>
   </aside>
   <main>
@@ -1525,7 +1561,11 @@ function demoData_(today) {
     if (!rows.length) return '<div class="empty">' + (empty || 'لا توجد بيانات') + '</div>';
     return '<div class="scroll"><table><thead><tr>' + cols.map(function (c) { return '<th>' + c[0] + '</th>'; }).join('') +
       '</tr></thead><tbody>' + rows.map(function (r, i) {
-        return '<tr>' + cols.map(function (c) { return '<td>' + c[1](r, i) + '</td>'; }).join('') + '</tr>';
+        return '<tr>' + cols.map(function (c) {
+          var v = c[1](r, i);
+          // data-label يظهر اسم العمود على الموبايل
+          return '<td data-label="' + c[0] + '"' + (/<input/.test(v) ? ' class="wide"' : '') + '><span>' + v + '</span></td>';
+        }).join('') + '</tr>';
       }).join('') + '</tbody></table></div>';
   }
   function card(title, body) { return '<div class="card">' + (title ? '<h2>' + title + '</h2>' : '') + body + '</div>'; }
@@ -2100,9 +2140,9 @@ function demoData_(today) {
       return call('table', { key: key }).then(function (rows) {
         var cols = BOOT.tables[key].cols;
         function tr(r) {
-          var extra = key === 'items' ? '<td>' + num(r.cost) + '</td><td>' + (r.price && r.cost != null ? pct((r.price - r.cost) / r.price * 100) : '—') + '</td>' : '';
+          var extra = key === 'items' ? '<td data-label="تكلفة الوصفة">' + num(r.cost) + '</td><td data-label="هامش الربح">' + (r.price && r.cost != null ? pct((r.price - r.cost) / r.price * 100) : '—') + '</td>' : '';
           return '<tr>' + cols.map(function (c) {
-            return '<td><input data-k="' + c[0] + '" ' + (c[2] === 'num' ? 'type="number" step="any" min="0"' : '') + ' value="' + esc(r[c[0]]) + '"></td>';
+            return '<td data-label="' + c[1] + '"><input data-k="' + c[0] + '" ' + (c[2] === 'num' ? 'type="number" step="any" min="0"' : '') + ' value="' + esc(r[c[0]]) + '"></td>';
           }).join('') + extra + '<td><button class="btn alt" data-del>حذف</button></td></tr>';
         }
         view.innerHTML = '<div class="bar">' + Object.keys(names).map(function (k) {
@@ -2234,8 +2274,14 @@ function demoData_(today) {
   }
 
   /* ---------- التشغيل ---------- */
+  function menu(open) {
+    $('#side').classList.toggle('open', open);
+    $('#menu').setAttribute('aria-expanded', open);
+  }
   function go(p) {
     seq++;
+    menu(false);
+    window.scrollTo(0, 0);
     $$('#nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.p === p); });
     $('#title').textContent = PAGES.filter(function (x) { return x[0] === p; })[0][1];
     view.innerHTML = '<div class="empty">جارٍ التحميل…</div>';
@@ -2264,6 +2310,7 @@ function demoData_(today) {
   }
 
   $('#logo').src = LOGO;
+  $('#menu').onclick = function () { menu(!$('#side').classList.contains('open')); };
   showLogin();
 })();
 </script>
