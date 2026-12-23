@@ -2,7 +2,7 @@
 (function () {
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
-  var view = $('#view'), BOOT = null, seq = 0, TOKEN = null, LOCAL = false;
+  var view = $('#view'), BOOT = null, seq = 0, TOKEN = null, LOCAL = false, FIXED = false;
   var PAGE_READS = ['dashboard', 'daily', 'periods', 'classes', 'consumption', 'waste', 'stock', 'purchasing', 'table', 'adminData', 'suggestions'];
 
   var PAGES = [
@@ -724,10 +724,10 @@
       '<label>تقريب السعر المقترح لأقرب<input type="number" name="priceStep" min="1" step="any" value="' + s.priceStep + '"></label>' +
       '<label>بريد التقرير اليومي<input type="email" name="email" value="' + esc(s.email) + '"></label>' +
       '<button class="btn">حفظ</button></form>') +
-      card('تغيير كلمات المرور', '<form id="pass" class="bar"><label>كلمة مرور المدير الحالية<input type="password" name="current" required autocomplete="current-password"></label>' +
+      (FIXED ? '' : card('تغيير كلمات المرور', '<form id="pass" class="bar"><label>كلمة مرور المدير الحالية<input type="password" name="current" required autocomplete="current-password"></label>' +
         '<label>كلمة مرور جديدة للمدير (اختياري)<input type="password" name="manager" minlength="8" autocomplete="new-password"></label>' +
         '<label>كلمة مرور جديدة للمسؤول الإداري (اختياري)<input type="password" name="admin" minlength="8" autocomplete="new-password"></label>' +
-        '<label>كلمة مرور جديدة للموظفين (اختياري)<input type="password" name="staff" minlength="8" autocomplete="new-password"></label><button class="btn">تغيير</button></form>') +
+        '<label>كلمة مرور جديدة للموظفين (اختياري)<input type="password" name="staff" minlength="8" autocomplete="new-password"></label><button class="btn">تغيير</button></form>')) +
       (LOCAL ? card('نسخة احتياطية', '<p>البيانات محفوظة في هذا المتصفح فقط. احفظ نسخة احتياطية بشكل دوري.</p><div class="bar"><button class="btn" id="backup">تنزيل نسخة</button><label>استرجاع نسخة<input type="file" id="restore" accept=".json"></label></div>') : '') +
       (s.demo ? card('البيانات التجريبية', '<p>امسحها قبل إدخال بياناتك الحقيقية.</p><button class="btn" id="clear">مسح البيانات التجريبية</button>') : '');
     $('#set').onsubmit = function (e) {
@@ -736,7 +736,7 @@
       ['currency', 'weekStart', 'coverDays', 'forecastDays', 'defaultWaste', 'targetCost', 'priceStep', 'email'].forEach(function (k) { o[k] = f.elements[k].value; });
       call('saveSettings', { settings: o }).then(function () { toast('تم حفظ الإعدادات'); return refreshBoot(); });
     };
-    $('#pass').onsubmit = function (e) {
+    if (!FIXED) $('#pass').onsubmit = function (e) {
       e.preventDefault();
       var f = this.elements;
       if (!f.manager.value && !f.admin.value && !f.staff.value) return toast('اكتب كلمة المرور الجديدة', true);
@@ -773,6 +773,7 @@
     document.body.classList.add('locked');
     call('status').then(function (st) {
       LOCAL = st.local;
+      FIXED = st.fixed;
       var box = $('#gate');
       var head = '<img src="' + LOGO + '" alt="Cairokka">';
       if (!st.configured && !st.local) {

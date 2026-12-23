@@ -12,6 +12,12 @@ Arabic (right-to-left) web app. The website is in `docs/`; the optional shared d
 
 Each has its own password. If you set up before the admin login existed, the manager adds its password in الإعدادات (shared mode: the ☕ كايروكا menu). Passwords need 8 characters or more. Ten wrong attempts block that login for 15 minutes.
 
+## Fixed passwords for the website
+
+Without this, each browser asks you to create its own passwords. Run `python set_passwords.py` and type the three passwords: it writes salted hashes to `docs/config.js` and publishes them. Every browser then asks only to sign in, and nobody can change the passwords from the app. Run it again to change them.
+
+The hashes are public in the repository, so use long passwords that you use nowhere else: a short one can be guessed offline. In "this browser only" mode this remains a screen lock, not protection against someone skilled with the browser's developer tools.
+
 ## Two ways to run it
 
 | | This browser only | Shared |

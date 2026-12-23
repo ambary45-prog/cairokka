@@ -315,7 +315,7 @@ var ADMIN_IMPORTS = ['recipes', 'materials', 'prices', 'purchases'];
 /** نقطة الدخول الوحيدة: تتحقق من الهوية والصلاحية ثم تنفذ */
 function handle_(req) {
   var name = String(req && req.name), args = (req && req.args) || {};
-  if (name === 'status') return { configured: isConfigured_(), local: isLocal_() };
+  if (name === 'status') return { configured: isConfigured_(), local: isLocal_(), fixed: !!fixedAuth_() };
   if (name === 'login') return locked_(function () { return login_(args.role, args.password); });
   if (name === 'firstSetup') {
     // في النسخة المحلية فقط. النسخة المشتركة تُضبط كلمات مرورها من الشيت

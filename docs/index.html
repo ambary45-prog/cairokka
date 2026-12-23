@@ -767,15 +767,21 @@ var SESSION_SECONDS = 21600; // ٦ ساعات من آخر استخدام
 var MAX_FAILS = 10;          // ثم إيقاف الدخول ربع ساعة
 var MIN_PASSWORD = 8;
 
-function hash_(password, salt) {
+function hash_(password, salt, iterations) {
   var value = salt + '|' + password;
-  for (var i = 0; i < 200; i++) {
+  for (var i = 0; i < (iterations || 200); i++) {
     value = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, value + salt, Utilities.Charset.UTF_8));
   }
   return value;
 }
 
+/** كلمات مرور ثابتة في ملف config.js (تُكتب بالأمر set_passwords.py) ولا تتغير من المتصفح */
+function fixedAuth_() {
+  return isLocal_() && typeof window !== 'undefined' && window.CAIROKKA_AUTH || null;
+}
+
 function authData_() {
+  if (fixedAuth_()) return fixedAuth_();
   var raw = PropertiesService.getScriptProperties().getProperty('AUTH');
   return raw ? JSON.parse(raw) : { version: 1 };
 }
@@ -787,6 +793,7 @@ function isConfigured_() {
 
 /** يغير كلمة مرور أو أكثر، ويلغي كل الجلسات المفتوحة */
 function setPasswords_(passwords) {
+  if (fixedAuth_()) throw new Error('كلمات المرور ثابتة ولا يمكن تغييرها من التطبيق');
   var a = authData_();
   var changing = Object.keys(ROLES).filter(function (r) { return passwords[r]; });
   changing.forEach(function (role) {
@@ -814,7 +821,7 @@ function login_(role, password) {
   if (fails >= MAX_FAILS) throw new Error('محاولات خاطئة كثيرة. حاول مرة أخرى بعد ربع ساعة');
   var a = authData_();
   if (!a[role]) throw new Error('لم تُضبط كلمة مرور هذا المستخدم بعد. يضبطها المدير من الإعدادات');
-  if (hash_(String(password || ''), a[role].salt) !== a[role].hash) {
+  if (hash_(String(password || ''), a[role].salt, a[role].n) !== a[role].hash) {
     cache.put('fails:' + role, String(fails + 1), 900);
     throw new Error('كلمة المرور غير صحيحة');
   }
@@ -1151,7 +1158,7 @@ var ADMIN_IMPORTS = ['recipes', 'materials', 'prices', 'purchases'];
 /** نقطة الدخول الوحيدة: تتحقق من الهوية والصلاحية ثم تنفذ */
 function handle_(req) {
   var name = String(req && req.name), args = (req && req.args) || {};
-  if (name === 'status') return { configured: isConfigured_(), local: isLocal_() };
+  if (name === 'status') return { configured: isConfigured_(), local: isLocal_(), fixed: !!fixedAuth_() };
   if (name === 'login') return locked_(function () { return login_(args.role, args.password); });
   if (name === 'firstSetup') {
     // في النسخة المحلية فقط. النسخة المشتركة تُضبط كلمات مرورها من الشيت
@@ -1471,7 +1478,7 @@ function demoData_(today) {
 (function () {
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
-  var view = $('#view'), BOOT = null, seq = 0, TOKEN = null, LOCAL = false;
+  var view = $('#view'), BOOT = null, seq = 0, TOKEN = null, LOCAL = false, FIXED = false;
   var PAGE_READS = ['dashboard', 'daily', 'periods', 'classes', 'consumption', 'waste', 'stock', 'purchasing', 'table', 'adminData', 'suggestions'];
 
   var PAGES = [
@@ -2193,10 +2200,10 @@ function demoData_(today) {
       '<label>تقريب السعر المقترح لأقرب<input type="number" name="priceStep" min="1" step="any" value="' + s.priceStep + '"></label>' +
       '<label>بريد التقرير اليومي<input type="email" name="email" value="' + esc(s.email) + '"></label>' +
       '<button class="btn">حفظ</button></form>') +
-      card('تغيير كلمات المرور', '<form id="pass" class="bar"><label>كلمة مرور المدير الحالية<input type="password" name="current" required autocomplete="current-password"></label>' +
+      (FIXED ? '' : card('تغيير كلمات المرور', '<form id="pass" class="bar"><label>كلمة مرور المدير الحالية<input type="password" name="current" required autocomplete="current-password"></label>' +
         '<label>كلمة مرور جديدة للمدير (اختياري)<input type="password" name="manager" minlength="8" autocomplete="new-password"></label>' +
         '<label>كلمة مرور جديدة للمسؤول الإداري (اختياري)<input type="password" name="admin" minlength="8" autocomplete="new-password"></label>' +
-        '<label>كلمة مرور جديدة للموظفين (اختياري)<input type="password" name="staff" minlength="8" autocomplete="new-password"></label><button class="btn">تغيير</button></form>') +
+        '<label>كلمة مرور جديدة للموظفين (اختياري)<input type="password" name="staff" minlength="8" autocomplete="new-password"></label><button class="btn">تغيير</button></form>')) +
       (LOCAL ? card('نسخة احتياطية', '<p>البيانات محفوظة في هذا المتصفح فقط. احفظ نسخة احتياطية بشكل دوري.</p><div class="bar"><button class="btn" id="backup">تنزيل نسخة</button><label>استرجاع نسخة<input type="file" id="restore" accept=".json"></label></div>') : '') +
       (s.demo ? card('البيانات التجريبية', '<p>امسحها قبل إدخال بياناتك الحقيقية.</p><button class="btn" id="clear">مسح البيانات التجريبية</button>') : '');
     $('#set').onsubmit = function (e) {
@@ -2205,7 +2212,7 @@ function demoData_(today) {
       ['currency', 'weekStart', 'coverDays', 'forecastDays', 'defaultWaste', 'targetCost', 'priceStep', 'email'].forEach(function (k) { o[k] = f.elements[k].value; });
       call('saveSettings', { settings: o }).then(function () { toast('تم حفظ الإعدادات'); return refreshBoot(); });
     };
-    $('#pass').onsubmit = function (e) {
+    if (!FIXED) $('#pass').onsubmit = function (e) {
       e.preventDefault();
       var f = this.elements;
       if (!f.manager.value && !f.admin.value && !f.staff.value) return toast('اكتب كلمة المرور الجديدة', true);
@@ -2242,6 +2249,7 @@ function demoData_(today) {
     document.body.classList.add('locked');
     call('status').then(function (st) {
       LOCAL = st.local;
+      FIXED = st.fixed;
       var box = $('#gate');
       var head = '<img src="' + LOGO + '" alt="Cairokka">';
       if (!st.configured && !st.local) {

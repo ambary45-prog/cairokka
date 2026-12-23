@@ -8,15 +8,21 @@ var SESSION_SECONDS = 21600; // ٦ ساعات من آخر استخدام
 var MAX_FAILS = 10;          // ثم إيقاف الدخول ربع ساعة
 var MIN_PASSWORD = 8;
 
-function hash_(password, salt) {
+function hash_(password, salt, iterations) {
   var value = salt + '|' + password;
-  for (var i = 0; i < 200; i++) {
+  for (var i = 0; i < (iterations || 200); i++) {
     value = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, value + salt, Utilities.Charset.UTF_8));
   }
   return value;
 }
 
+/** كلمات مرور ثابتة في ملف config.js (تُكتب بالأمر set_passwords.py) ولا تتغير من المتصفح */
+function fixedAuth_() {
+  return isLocal_() && typeof window !== 'undefined' && window.CAIROKKA_AUTH || null;
+}
+
 function authData_() {
+  if (fixedAuth_()) return fixedAuth_();
   var raw = PropertiesService.getScriptProperties().getProperty('AUTH');
   return raw ? JSON.parse(raw) : { version: 1 };
 }
@@ -28,6 +34,7 @@ function isConfigured_() {
 
 /** يغير كلمة مرور أو أكثر، ويلغي كل الجلسات المفتوحة */
 function setPasswords_(passwords) {
+  if (fixedAuth_()) throw new Error('كلمات المرور ثابتة ولا يمكن تغييرها من التطبيق');
   var a = authData_();
   var changing = Object.keys(ROLES).filter(function (r) { return passwords[r]; });
   changing.forEach(function (role) {
@@ -55,7 +62,7 @@ function login_(role, password) {
   if (fails >= MAX_FAILS) throw new Error('محاولات خاطئة كثيرة. حاول مرة أخرى بعد ربع ساعة');
   var a = authData_();
   if (!a[role]) throw new Error('لم تُضبط كلمة مرور هذا المستخدم بعد. يضبطها المدير من الإعدادات');
-  if (hash_(String(password || ''), a[role].salt) !== a[role].hash) {
+  if (hash_(String(password || ''), a[role].salt, a[role].n) !== a[role].hash) {
     cache.put('fails:' + role, String(fails + 1), 900);
     throw new Error('كلمة المرور غير صحيحة');
   }
