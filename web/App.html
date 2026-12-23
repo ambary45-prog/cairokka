@@ -3,14 +3,18 @@
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   var view = $('#view'), BOOT = null, seq = 0, TOKEN = null, LOCAL = false;
-  var PAGE_READS = ['dashboard', 'daily', 'periods', 'classes', 'consumption', 'waste', 'stock', 'purchasing', 'table'];
+  var PAGE_READS = ['dashboard', 'daily', 'periods', 'classes', 'consumption', 'waste', 'stock', 'purchasing', 'table', 'adminData', 'suggestions'];
 
   var PAGES = [
-    ['dashboard', 'لوحة المتابعة'], ['import', 'استيراد البيانات'], ['daily', 'تقرير المبيعات اليومي'],
+    ['dashboard', 'لوحة المتابعة'], ['suggest', 'اقتراحات الأسعار'], ['invoice', 'فواتير الشراء'],
+    ['matprice', 'أسعار الخامات'], ['recipe', 'إضافة وصفة'], ['import', 'استيراد البيانات'], ['daily', 'تقرير المبيعات اليومي'],
     ['periods', 'المبيعات والأرباح'], ['classes', 'تصنيف الأصناف'], ['consumption', 'استهلاك الخامات'],
     ['stock', 'المخزون والتنبيهات'], ['count', 'الجرد'], ['waste', 'الهالك'],
     ['purchasing', 'المشتريات والتوقعات'], ['master', 'الأصناف والوصفات والخامات'], ['settings', 'الإعدادات']
   ];
+  // صفحات المسؤول الإداري وموظف الجرد. المدير يرى الكل
+  var ROLE_PAGES = { admin: ['suggest', 'invoice', 'matprice', 'recipe', 'import'], staff: ['count'] };
+  var SUGGEST = { raise: ['ارفع السعر', 'bad'], unpriced: ['بدون سعر بيع', 'warn'], incomplete: ['سعر خامة ناقص', 'warn'], watch: ['التكلفة ارتفعت', ''], ok: ['مناسب', 'good'] };
   var STATUS = { out: ['نفد', 'bad'], low: ['منخفض', 'bad'], near: ['اقترب من الحد', 'warn'], ok: ['متوفر', 'good'] };
   var WASTE = { high: ['أعلى من المقبول', 'bad'], check: ['راجع الجرد أو الوصفة', 'warn'], ok: ['ضمن المقبول', 'good'], nouse: ['لا يوجد استهلاك', ''] };
   var CLS = {
@@ -32,7 +36,7 @@
     price: ['سعر البيع', 'سعر وحدة الشراء', 'السعر', 'price'],
     category: ['الفئة', 'التصنيف', 'القسم', 'category'],
     unit: ['وحدة الاستهلاك', 'الوحدة', 'unit'], buyUnit: ['وحدة الشراء'], factor: ['معامل التحويل', 'factor'],
-    lead: ['أيام التوريد'], safety: ['أيام الأمان'], waste: ['الهالك المقبول %', 'الهالك'], supplier: ['المورد', 'supplier']
+    lead: ['أيام التوريد'], safety: ['أيام الأمان'], waste: ['الهالك المقبول %', 'الهالك'], supplier: ['المورد', 'supplier'], invoice: ['رقم الفاتورة', 'الفاتورة', 'invoice']
   };
   var TYPES = [['sales', 'المبيعات اليومية'], ['materials', 'الخامات وأسعارها'], ['recipes', 'الوصفات'], ['items', 'الأصناف وأسعار البيع'], ['counts', 'نتيجة الجرد'], ['purchases', 'المشتريات'], ['prices', 'تغيّر أسعار الخامات']];
   var SAMPLE = {
@@ -41,7 +45,7 @@
     recipes: [['كابتشينو', 'لبن', 150]],
     items: [['كابتشينو', 'مشروبات ساخنة', 75]],
     counts: [['2026-01-01', 'لبن', 8000]],
-    purchases: [['2026-01-01', 'لبن', 20, 840, 'اسم المورد']],
+    purchases: [['2026-01-01', 'لبن', 20, 840, 'اسم المورد', '1001']],
     prices: [['2026-01-01', 'لبن', 45]]
   };
 
@@ -399,6 +403,161 @@
     });
   };
 
+  /* ---------- المسؤول الإداري ---------- */
+  function options(list, selected) {
+    return '<option value="">— اختر —</option>' + list.map(function (m) {
+      return '<option value="' + esc(m.name) + '"' + (m.name === selected ? ' selected' : '') + '>' + esc(m.name) + '</option>';
+    }).join('');
+  }
+  /** جدول بنود يمكن الإضافة إليه والحذف منه */
+  function lineEditor(box, row, initial) {
+    function add(data) { box.insertAdjacentHTML('beforeend', '<div class="bar line">' + row(data || {}) + '<button type="button" class="btn alt" data-del>حذف</button></div>'); }
+    box.innerHTML = '';
+    (initial && initial.length ? initial : [{}]).forEach(add);
+    box.onclick = function (e) { if (e.target.hasAttribute('data-del')) e.target.closest('.line').remove(); };
+    box.onchange = function (e) {
+      if (e.target.name !== 'material') return;
+      var m = BOOT.materials.filter(function (x) { return x.name === e.target.value; })[0];
+      var hint = e.target.closest('.line').querySelector('.unit');
+      if (hint) hint.textContent = m ? (hint.dataset.kind === 'buy' ? m.buyUnit : m.unit) : '';
+    };
+    return add;
+  }
+  function readLines(box, keys) {
+    return $$('.line', box).map(function (line) {
+      var o = {};
+      keys.forEach(function (k) { o[k] = $('[name=' + k + ']', line).value; });
+      return o;
+    }).filter(function (o) { return keys.some(function (k) { return o[k] !== ''; }); });
+  }
+  function submit(form, name, args, done) {
+    var b = $('button.save', form); b.disabled = true;
+    call(name, args).then(function (r) {
+      done(r);
+      return refreshBoot();
+    }).then(null, function () { b.disabled = false; });
+  }
+  function unitOf(name, buy) {
+    var m = BOOT.materials.filter(function (x) { return x.name === name; })[0];
+    return m ? esc(buy ? m.buyUnit : m.unit) : '';
+  }
+
+  R.suggest = function () {
+    return call('suggestions').then(function (d) {
+      var todo = d.rows.filter(function (r) { return r.suggested != null; }).length;
+      view.innerHTML = '<div class="kpis">' + kpi('أصناف تحتاج تعديل سعر', num(todo), 'من ' + num(d.rows.length) + ' صنف له وصفة') +
+        kpi('نسبة تكلفة الخامات المستهدفة', pct(d.target), 'من سعر البيع') + '</div>' +
+        '<div class="bar">' + exportButton() + '</div>' +
+        card('اقتراحات تعديل أسعار البيع', table([
+          ['الصنف', function (r) { return esc(r.name); }],
+          ['السعر الحالي', function (r) { return num(r.price); }],
+          ['تكلفة الخامات', function (r) { return num(r.cost); }],
+          ['نسبة التكلفة', function (r) { return pct(r.ratio); }],
+          ['تغيّر التكلفة (٦٠ يوماً)', function (r) { return pct(r.change); }],
+          ['السبب', function (r) { return r.drivers.map(function (x) { return esc(x.name) + ' +' + pct(x.pct); }).join('، ') || '—'; }],
+          ['السعر المقترح', function (r) { return r.suggested == null ? '—' : '<b>' + num(r.suggested) + '</b>'; }],
+          ['الحالة', function (r) { return tag(SUGGEST[r.status]); }]
+        ], d.rows, 'أضف الوصفات أولاً')) +
+        '<p class="muted">السعر المقترح = تكلفة الخامات ÷ النسبة المستهدفة، مقرباً لأعلى لأقرب ' + num(d.step) + '. لا يشمل الإيجار والرواتب ولا يتغير السعر تلقائياً.</p>';
+      bindExport('اقتراحات-الأسعار');
+    });
+  };
+
+  R.invoice = function () {
+    return call('adminData').then(function (d) {
+      view.innerHTML = card('تسجيل فاتورة شراء', '<form id="inv"><div class="bar"><label>التاريخ<input type="date" name="date" value="' + BOOT.today + '" max="' + BOOT.today + '" required></label><label>المورد<input name="supplier" required></label><label>رقم الفاتورة<input name="invoice"></label></div>' +
+        '<div id="lines"></div><div class="bar"><button type="button" class="btn alt" id="more">إضافة بند</button><button class="btn save">حفظ الفاتورة</button><b id="sum"></b></div></form>') +
+        card('آخر المشتريات', table([
+          ['التاريخ', function (r) { return '<bdi>' + r.date + '</bdi>'; }],
+          ['المورد', function (r) { return esc(r.supplier) || '—'; }],
+          ['رقم الفاتورة', function (r) { return esc(r.invoice) || '—'; }],
+          ['الخامة', function (r) { return esc(r.material); }],
+          ['الكمية', function (r) { return num(r.qty) + ' ' + unitOf(r.material, true); }],
+          ['القيمة', function (r) { return money(r.total); }]
+        ], d.purchases, 'لا توجد مشتريات'));
+      var form = $('#inv'), box = $('#lines');
+      var add = lineEditor(box, function () {
+        return '<label>الخامة<select name="material">' + options(BOOT.materials) + '</select></label>' +
+          '<label>الكمية <span class="unit" data-kind="buy"></span><input type="number" name="qty" min="0" step="any"></label>' +
+          '<label>إجمالي قيمة البند<input type="number" name="total" min="0" step="any"></label>';
+      });
+      $('#more').onclick = function () { add(); };
+      form.oninput = function () {
+        var t = readLines(box, ['total']).reduce(function (s, l) { return s + Number(l.total || 0); }, 0);
+        $('#sum').innerHTML = 'إجمالي الفاتورة: ' + money(t);
+      };
+      form.onsubmit = function (e) {
+        e.preventDefault();
+        var f = form.elements;
+        submit(form, 'addInvoice', { date: f.date.value, supplier: f.supplier.value, invoice: f.invoice.value, lines: readLines(box, ['material', 'qty', 'total']) }, function (r) {
+          toast('تم تسجيل الفاتورة (' + r.saved + ' بند)');
+          go('invoice');
+        });
+      };
+    });
+  };
+
+  R.matprice = function () {
+    return call('adminData').then(function (d) {
+      view.innerHTML = card('إضافة خامة أو تحديث سعرها', '<form id="mat" class="bar"><label>الخامة<input name="name" list="names" required></label><datalist id="names">' +
+        d.materials.map(function (m) { return '<option value="' + esc(m.name) + '">'; }).join('') + '</datalist>' +
+        '<label>وحدة الاستهلاك<input name="unit" placeholder="جم / مل / قطعة"></label><label>وحدة الشراء<input name="buyUnit" placeholder="كجم / لتر"></label>' +
+        '<label>معامل التحويل<input type="number" name="factor" min="0" step="any"></label><label>سعر وحدة الشراء<input type="number" name="price" min="0" step="any" required></label>' +
+        '<label>المورد<input name="supplier"></label><button class="btn save">حفظ</button></form><p class="muted">معامل التحويل = كم وحدة استهلاك في وحدة الشراء (مثال: كجم = 1000 جم).</p>') +
+        card('الخامات وأسعارها الحالية', table([
+          ['الخامة', function (r) { return esc(r.name); }],
+          ['وحدة الشراء', function (r) { return esc(r.buyUnit); }],
+          ['معامل التحويل', function (r) { return num(r.factor); }],
+          ['وحدة الاستهلاك', function (r) { return esc(r.unit); }],
+          ['السعر', function (r) { return money(r.price); }],
+          ['المورد', function (r) { return esc(r.supplier) || '—'; }]
+        ], d.materials, 'لا توجد خامات بعد'));
+      var form = $('#mat'), f = form.elements;
+      // عند اختيار خامة موجودة تُعرض بياناتها الحالية
+      f.name.onchange = function () {
+        var m = d.materials.filter(function (x) { return x.name === f.name.value; })[0];
+        ['unit', 'buyUnit', 'factor', 'price', 'supplier'].forEach(function (k) { f[k].value = m && m[k] != null ? m[k] : ''; });
+      };
+      form.onsubmit = function (e) {
+        e.preventDefault();
+        var m = {};
+        ['name', 'unit', 'buyUnit', 'factor', 'price', 'supplier'].forEach(function (k) { m[k] = f[k].value; });
+        submit(form, 'saveMaterial', { material: m }, function (r) { toast(r.added ? 'تمت إضافة الخامة' : 'تم تحديث الخامة'); go('matprice'); });
+      };
+    });
+  };
+
+  R.recipe = function () {
+    return call('adminData').then(function (d) {
+      view.innerHTML = card('إضافة أو تعديل وصفة صنف', '<form id="rec"><div class="bar"><label>الصنف<input name="item" list="items" required></label><datalist id="items">' +
+        d.items.map(function (i) { return '<option value="' + esc(i.name) + '">'; }).join('') + '</datalist></div><p class="muted" id="hint">اكتب اسم صنف جديد أو اختر صنفاً لتعديل وصفته.</p>' +
+        '<div id="lines"></div><div class="bar"><button type="button" class="btn alt" id="more">إضافة مكون</button><button class="btn save">حفظ الوصفة</button></div></form>' +
+        '<p class="muted">تعديل الوصفة يعيد حساب التكلفة والاستهلاك للمبيعات السابقة أيضاً.</p>');
+      var form = $('#rec'), box = $('#lines');
+      function row(l) {
+        return '<label>الخامة<select name="material">' + options(BOOT.materials, l.material) + '</select></label>' +
+          '<label>الكمية <span class="unit" data-kind="use">' + unitOf(l.material) + '</span><input type="number" name="qty" min="0" step="any" value="' + esc(l.qty) + '"></label>';
+      }
+      var add = lineEditor(box, row);
+      // «item» دالة محجوزة في form.elements لذلك نختار الحقل مباشرة
+      var itemInput = $('[name=item]', form);
+      itemInput.onchange = function () {
+        var name = this.value, it = d.items.filter(function (i) { return i.name === name; })[0];
+        var has = !!(it && it.lines.length);
+        add = lineEditor(box, row, has ? it.lines : null);
+        $('#hint').textContent = has ? 'هذا الصنف له وصفة، والحفظ يستبدلها.' : 'وصفة جديدة.';
+      };
+      $('#more').onclick = function () { add(); };
+      form.onsubmit = function (e) {
+        e.preventDefault();
+        submit(form, 'saveRecipe', { item: itemInput.value, lines: readLines(box, ['material', 'qty']) }, function (r) {
+          toast('تم حفظ الوصفة (' + r.saved + ' مكون)');
+          go('recipe');
+        });
+      };
+    });
+  };
+
   /* ---------- الاستيراد ---------- */
   function normHead(s) { return String(s).replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim().toLowerCase(); }
 
@@ -408,8 +567,9 @@
   }
 
   R['import'] = function () {
-    var type = 'sales', grid = null;
-    view.innerHTML = card('١. اختر نوع البيانات', '<div class="bar"><select id="type">' + TYPES.map(function (t) { return '<option value="' + t[0] + '">' + t[1] + '</option>'; }).join('') + '</select><button class="btn alt" id="tpl">تحميل قالب Excel</button></div>') +
+    var types = BOOT.role === 'admin' ? TYPES.filter(function (t) { return ['materials', 'recipes', 'purchases', 'prices'].indexOf(t[0]) >= 0; }) : TYPES;
+    var type = types[0][0], grid = null;
+    view.innerHTML = card('١. اختر نوع البيانات', '<div class="bar"><select id="type">' + types.map(function (t) { return '<option value="' + t[0] + '">' + t[1] + '</option>'; }).join('') + '</select><button class="btn alt" id="tpl">تحميل قالب Excel</button></div>') +
       card('٢. ارفع الملف', '<input type="file" id="file" accept=".xlsx,.xls,.csv"> <select id="ws" hidden></select>') +
       '<div id="map"></div>';
 
@@ -556,24 +716,27 @@
       '<label>تغطية أمر الشراء (أيام)<input type="number" name="coverDays" min="0" value="' + s.coverDays + '"></label>' +
       '<label>فترة حساب التوقع (أيام)<input type="number" name="forecastDays" min="7" value="' + s.forecastDays + '"></label>' +
       '<label>الهالك المقبول الافتراضي %<input type="number" name="defaultWaste" min="0" step="any" value="' + s.defaultWaste + '"></label>' +
+      '<label>نسبة تكلفة الخامات المستهدفة %<input type="number" name="targetCost" min="5" max="90" step="any" value="' + s.targetCost + '"></label>' +
+      '<label>تقريب السعر المقترح لأقرب<input type="number" name="priceStep" min="1" step="any" value="' + s.priceStep + '"></label>' +
       '<label>بريد التقرير اليومي<input type="email" name="email" value="' + esc(s.email) + '"></label>' +
       '<button class="btn">حفظ</button></form>') +
       card('تغيير كلمات المرور', '<form id="pass" class="bar"><label>كلمة مرور المدير الحالية<input type="password" name="current" required autocomplete="current-password"></label>' +
         '<label>كلمة مرور جديدة للمدير (اختياري)<input type="password" name="manager" minlength="8" autocomplete="new-password"></label>' +
+        '<label>كلمة مرور جديدة للمسؤول الإداري (اختياري)<input type="password" name="admin" minlength="8" autocomplete="new-password"></label>' +
         '<label>كلمة مرور جديدة للموظفين (اختياري)<input type="password" name="staff" minlength="8" autocomplete="new-password"></label><button class="btn">تغيير</button></form>') +
       (LOCAL ? card('نسخة احتياطية', '<p>البيانات محفوظة في هذا المتصفح فقط. احفظ نسخة احتياطية بشكل دوري.</p><div class="bar"><button class="btn" id="backup">تنزيل نسخة</button><label>استرجاع نسخة<input type="file" id="restore" accept=".json"></label></div>') : '') +
       (s.demo ? card('البيانات التجريبية', '<p>امسحها قبل إدخال بياناتك الحقيقية.</p><button class="btn" id="clear">مسح البيانات التجريبية</button>') : '');
     $('#set').onsubmit = function (e) {
       e.preventDefault();
       var f = this, o = {};
-      ['currency', 'weekStart', 'coverDays', 'forecastDays', 'defaultWaste', 'email'].forEach(function (k) { o[k] = f.elements[k].value; });
+      ['currency', 'weekStart', 'coverDays', 'forecastDays', 'defaultWaste', 'targetCost', 'priceStep', 'email'].forEach(function (k) { o[k] = f.elements[k].value; });
       call('saveSettings', { settings: o }).then(function () { toast('تم حفظ الإعدادات'); return refreshBoot(); });
     };
     $('#pass').onsubmit = function (e) {
       e.preventDefault();
       var f = this.elements;
-      if (!f.manager.value && !f.staff.value) return toast('اكتب كلمة المرور الجديدة', true);
-      call('changePasswords', { current: f.current.value, manager: f.manager.value, staff: f.staff.value }).then(function () {
+      if (!f.manager.value && !f.admin.value && !f.staff.value) return toast('اكتب كلمة المرور الجديدة', true);
+      call('changePasswords', { current: f.current.value, manager: f.manager.value, admin: f.admin.value, staff: f.staff.value }).then(function () {
         showLogin(); toast('تم التغيير، سجل الدخول من جديد');
       });
     };
@@ -614,15 +777,16 @@
       }
       if (!st.configured) {
         box.innerHTML = head + '<h2>إعداد أول مرة</h2><form id="first"><label class="field">كلمة مرور المدير<input type="password" name="manager" minlength="8" required autocomplete="new-password"></label>' +
+          '<label class="field">كلمة مرور المسؤول الإداري<input type="password" name="admin" minlength="8" required autocomplete="new-password"></label>' +
           '<label class="field">كلمة مرور موظفي الجرد<input type="password" name="staff" minlength="8" required autocomplete="new-password"></label>' +
           '<button class="btn">حفظ</button></form><p class="muted">٨ خانات على الأقل. البيانات تُحفظ في هذا المتصفح فقط.</p>';
         $('#first').onsubmit = function (e) {
           e.preventDefault();
-          call('firstSetup', { manager: this.elements.manager.value, staff: this.elements.staff.value }).then(showLogin);
+          call('firstSetup', { manager: this.elements.manager.value, admin: this.elements.admin.value, staff: this.elements.staff.value }).then(showLogin);
         };
         return;
       }
-      box.innerHTML = head + '<form id="login"><label class="field">المستخدم<select name="role"><option value="manager">المدير</option><option value="staff">موظف الجرد</option></select></label>' +
+      box.innerHTML = head + '<form id="login"><label class="field">المستخدم<select name="role"><option value="manager">المدير</option><option value="admin">المسؤول الإداري</option><option value="staff">موظف الجرد</option></select></label>' +
         '<label class="field">كلمة المرور<input type="password" name="password" required autocomplete="current-password"></label><button class="btn">دخول</button></form>';
       $('#login').onsubmit = function (e) {
         e.preventDefault();
@@ -648,13 +812,16 @@
     return call('bootstrap').then(function (b) {
       BOOT = b;
       $('#asof').innerHTML = b.asOf ? 'آخر بيانات: <bdi>' + b.asOf + '</bdi>' : '';
-      var demo = b.role === 'manager' ? 'أنت تشاهد بيانات تجريبية. امسحها من «الإعدادات» قبل إدخال بياناتك.' : 'النظام يعرض بيانات تجريبية، لا يمكن تسجيل الجرد الآن.';
-      $('#banner').innerHTML = b.settings.demo ? '<div class="notice">' + demo + '</div>' : '';
+      var demo = b.role !== 'staff' ? 'أنت تشاهد بيانات تجريبية. امسحها من «الإعدادات» قبل إدخال بياناتك.' : 'النظام يعرض بيانات تجريبية، لا يمكن تسجيل الجرد الآن.';
+      $('#banner').innerHTML = (b.settings.demo ? '<div class="notice">' + demo + '</div>' : '') +
+        (b.suggestions ? '<div class="notice">اقتراحات تعديل أسعار البيع بانتظارك: ' + num(b.suggestions) + ' <button class="btn alt" id="seesug">عرض</button></div>' : '');
+      if (b.suggestions) $('#seesug').onclick = function () { go('suggest'); };
     });
   }
   function boot() {
     return refreshBoot().then(function () {
-      var pages = BOOT.role === 'manager' ? PAGES : PAGES.filter(function (p) { return p[0] === 'count'; });
+      var allowed = ROLE_PAGES[BOOT.role];
+      var pages = allowed ? PAGES.filter(function (p) { return allowed.indexOf(p[0]) >= 0; }) : PAGES;
       $('#nav').innerHTML = pages.map(function (p) { return '<button data-p="' + p[0] + '">' + p[1] + '</button>'; }).join('') + '<button id="out">تسجيل الخروج</button>';
       $$('#nav button[data-p]').forEach(function (b) { b.onclick = function () { if (BOOT) go(b.dataset.p); }; });
       $('#out').onclick = function () { view.innerHTML = ''; showLogin(); };

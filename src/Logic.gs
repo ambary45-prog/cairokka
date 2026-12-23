@@ -410,6 +410,37 @@ function purchasing_(M) {
   return { rows: rows, months: Object.keys(months).sort().map(function (k) { return { key: k, amount: r2_(months[k]) }; }) };
 }
 
+/**
+ * اقتراح سعر البيع بحيث لا تتجاوز تكلفة الخامات النسبة المستهدفة من السعر.
+ * يقارن تكلفة اليوم بتكلفة ما قبل ٦٠ يوماً ليوضح سبب الاقتراح.
+ */
+function priceSuggestions_(M, today) {
+  var target = M.settings.targetCost, step = M.settings.priceStep;
+  var before = addDays_(today, -60);
+  var rows = Object.keys(M.recipes).map(function (k) {
+    var it = M.items[k], lines = M.recipes[k];
+    var complete = lines.every(function (l) { return M.unitCost(l.mk, today) > 0; });
+    var cost = M.itemCost(k, today), old = M.itemCost(k, before);
+    var drivers = lines.map(function (l) {
+      var was = M.unitCost(l.mk, before), now = M.unitCost(l.mk, today);
+      return was > 0 && now > was * 1.005 ? { name: M.materials[l.mk].name, pct: r2_((now - was) / was * 100) } : null;
+    }).filter(Boolean).sort(function (a, b) { return b.pct - a.pct; });
+    var ratio = complete && it.price > 0 ? cost / it.price * 100 : null;
+    var change = complete && old > 0 ? (cost - old) / old * 100 : null;
+    var suggested = complete && cost > 0 ? Math.ceil(cost / (target / 100) / step - 1e-9) * step : null;
+    // هامش سماح نقطتين حتى لا يظهر اقتراح بسبب فرق ضئيل
+    var status = !complete ? 'incomplete' : !(it.price > 0) ? 'unpriced' : ratio > target + 2 ? 'raise' : change >= 5 ? 'watch' : 'ok';
+    return {
+      name: it.name, price: it.price || null, cost: complete ? r2_(cost) : null, ratio: ratio == null ? null : r2_(ratio),
+      change: change == null ? null : r2_(change), drivers: drivers,
+      suggested: status === 'raise' || status === 'unpriced' ? suggested : null, status: status
+    };
+  });
+  var order = { raise: 0, unpriced: 1, incomplete: 2, watch: 3, ok: 4 };
+  rows.sort(function (a, b) { return order[a.status] - order[b.status] || (b.ratio || 0) - (a.ratio || 0); });
+  return { target: target, step: step, rows: rows };
+}
+
 /** مشاكل في البيانات تؤثر على دقة التقارير */
 function quality_(M) {
   var noRecipe = {}, missing = {}, noPrice = [];

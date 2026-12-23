@@ -2,14 +2,15 @@
 
 Arabic (right-to-left) web app. The website is in `docs/`; the optional shared database is a Google Apps Script in `src/`.
 
-## Two users
+## Three users
 
 | User | Can do |
 |---|---|
 | المدير (manager) | everything |
+| المسؤول الإداري (admin) | add recipes, purchase invoices and raw material prices; import those from Excel; see selling-price suggestions. No sales or profit reports |
 | موظف الجرد (staff) | enter the stocktake for today or yesterday; sees material names and units only |
 
-Each has its own password (8 characters or more). Ten wrong attempts block that login for 15 minutes.
+Each has its own password. If you set up before the admin login existed, the manager adds its password in الإعدادات (shared mode: the ☕ كايروكا menu). Each password is (8 characters or more). Ten wrong attempts block that login for 15 minutes.
 
 ## Two ways to run it
 
@@ -27,7 +28,7 @@ Each has its own password (8 characters or more). Ten wrong attempts block that 
 2. In the repository: **Settings → Pages → Build and deployment → Deploy from a branch**, branch `main`, folder `/docs`.
 3. After a minute the site is at `https://<user>.github.io/<repository>/`.
 
-With `docs/config.js` left empty it runs in "this browser only" mode. The first visit asks you to create the two passwords. Download a backup from الإعدادات regularly: clearing the browser's data erases everything, including when a password is forgotten.
+With `docs/config.js` left empty it runs in "this browser only" mode. The first visit asks you to create the three passwords. Download a backup from الإعدادات regularly: clearing the browser's data erases everything, including when a password is forgotten.
 
 ## Set up shared mode
 
@@ -35,13 +36,17 @@ With `docs/config.js` left empty it runs in "this browser only" mode. The first 
 2. In **Project Settings**, show the `appsscript.json` manifest.
 3. Create script files `Auth`, `Code`, `Demo`, `Logic` with the contents of `src/`, and replace `appsscript.json`.
 4. Select `setup`, press **Run**, approve the permissions.
-5. Reload the Sheet. From the **☕ كايروكا** menu, set the manager password and the staff password.
+5. Reload the Sheet. From the **☕ كايروكا** menu, set the manager, admin and staff passwords.
 6. **Deploy → New deployment → Web app**. Execute as: *Me*. Who has access: *Anyone*.
 7. Put the web app URL (ends with `/exec`) in `docs/config.js`, then commit and push.
 
 "Anyone" means the address is reachable without a Google account; every data request still needs a password. The address is visible in a public repository, so use long passwords. Each shop needs its own copy of the repository and its own Sheet.
 
 After changing script code: **Deploy → Manage deployments → Edit → New version**.
+
+## Selling-price suggestions
+
+For each item with a recipe, the app compares today's material cost with the selling price. If cost is more than the target share of the price (default 30%, plus 2 points tolerance), it suggests `cost ÷ target`, rounded up to the next 5. The manager changes both numbers in الإعدادات. Suggestions appear inside the app; no price changes by itself and no rent or salaries are counted.
 
 ## First data entry, in this order
 

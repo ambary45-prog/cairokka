@@ -3,7 +3,7 @@
  * كلمات المرور لا تُحفظ كما هي، بل بصمة مشفرة لها، ويتم التحقق داخل الخادم.
  */
 
-var ROLES = { manager: 'المدير', staff: 'موظف الجرد' };
+var ROLES = { manager: 'المدير', admin: 'المسؤول الإداري', staff: 'موظف الجرد' };
 var SESSION_SECONDS = 21600; // ٦ ساعات من آخر استخدام
 var MAX_FAILS = 10;          // ثم إيقاف الدخول ربع ساعة
 var MIN_PASSWORD = 8;
@@ -26,25 +26,24 @@ function isConfigured_() {
   return !!(a.manager && a.staff);
 }
 
-/** يغير كلمة مرور أو الاثنتين، ويلغي كل الجلسات المفتوحة */
+/** يغير كلمة مرور أو أكثر، ويلغي كل الجلسات المفتوحة */
 function setPasswords_(passwords) {
   var a = authData_();
-  Object.keys(ROLES).forEach(function (role) {
-    var p = passwords[role];
-    if (!p) return;
-    if (String(p).length < MIN_PASSWORD) throw new Error('كلمة مرور ' + ROLES[role] + ' يجب ألا تقل عن ' + MIN_PASSWORD + ' خانات');
-    var salt = Utilities.getUuid();
-    a[role] = { salt: salt, hash: hash_(String(p), salt) };
-  });
-  if (passwords.manager && passwords.staff && passwords.manager === passwords.staff) throw new Error('يجب أن تختلف كلمة مرور المدير عن كلمة مرور الموظف');
-  if (a.manager && a.staff) {
-    Object.keys(ROLES).forEach(function (role) {
-      var other = role === 'manager' ? 'staff' : 'manager';
-      if (passwords[role] && !passwords[other] && hash_(String(passwords[role]), a[other].salt) === a[other].hash) {
-        throw new Error('يجب أن تختلف كلمة مرور المدير عن كلمة مرور الموظف');
-      }
+  var changing = Object.keys(ROLES).filter(function (r) { return passwords[r]; });
+  changing.forEach(function (role) {
+    var p = String(passwords[role]);
+    if (p.length < MIN_PASSWORD) throw new Error('كلمة مرور ' + ROLES[role] + ' يجب ألا تقل عن ' + MIN_PASSWORD + ' خانات');
+    // لكل مستخدم كلمة مرور مختلفة
+    Object.keys(ROLES).forEach(function (other) {
+      if (other === role) return;
+      var same = passwords[other] ? String(passwords[other]) === p : !!a[other] && hash_(p, a[other].salt) === a[other].hash;
+      if (same) throw new Error('يجب أن تختلف كلمة مرور ' + ROLES[role] + ' عن كلمة مرور ' + ROLES[other]);
     });
-  }
+  });
+  changing.forEach(function (role) {
+    var salt = Utilities.getUuid();
+    a[role] = { salt: salt, hash: hash_(String(passwords[role]), salt) };
+  });
   a.version = (a.version || 1) + 1;
   PropertiesService.getScriptProperties().setProperty('AUTH', JSON.stringify(a));
 }
@@ -55,7 +54,8 @@ function login_(role, password) {
   var fails = Number(cache.get('fails:' + role) || 0);
   if (fails >= MAX_FAILS) throw new Error('محاولات خاطئة كثيرة. حاول مرة أخرى بعد ربع ساعة');
   var a = authData_();
-  if (!a[role] || hash_(String(password || ''), a[role].salt) !== a[role].hash) {
+  if (!a[role]) throw new Error('لم تُضبط كلمة مرور هذا المستخدم بعد. يضبطها المدير من الإعدادات');
+  if (hash_(String(password || ''), a[role].salt) !== a[role].hash) {
     cache.put('fails:' + role, String(fails + 1), 900);
     throw new Error('كلمة المرور غير صحيحة');
   }

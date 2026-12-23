@@ -10,10 +10,10 @@ var TABLES = {
   recipes:   { sheet: 'الوصفات',         cols: [['item', 'الصنف', 'text'], ['material', 'الخامة', 'text'], ['qty', 'الكمية بوحدة الاستهلاك', 'num']] },
   prices:    { sheet: 'سجل الأسعار',     cols: [['date', 'التاريخ', 'date'], ['material', 'الخامة', 'text'], ['price', 'سعر وحدة الشراء', 'num']] },
   counts:    { sheet: 'الجرد',           cols: [['date', 'التاريخ', 'date'], ['material', 'الخامة', 'text'], ['qty', 'الكمية الفعلية بوحدة الاستهلاك', 'num']] },
-  purchases: { sheet: 'المشتريات',       cols: [['date', 'التاريخ', 'date'], ['material', 'الخامة', 'text'], ['qty', 'الكمية بوحدة الشراء', 'num'], ['total', 'إجمالي القيمة', 'num'], ['supplier', 'المورد', 'text']] }
+  purchases: { sheet: 'المشتريات',       cols: [['date', 'التاريخ', 'date'], ['material', 'الخامة', 'text'], ['qty', 'الكمية بوحدة الشراء', 'num'], ['total', 'إجمالي القيمة', 'num'], ['supplier', 'المورد', 'text'], ['invoice', 'رقم الفاتورة', 'text']] }
 };
 
-var DEFAULT_SETTINGS = { currency: 'ج.م', weekStart: 6, coverDays: 7, forecastDays: 28, defaultWaste: 3, email: '', demo: false };
+var DEFAULT_SETTINGS = { currency: 'ج.م', weekStart: 6, coverDays: 7, forecastDays: 28, defaultWaste: 3, targetCost: 30, priceStep: 5, email: '', demo: false };
 
 /* لا تُعرض أي صفحة من هنا: الواجهة على GitHub، والطلبات تصل عبر doPost فقط */
 function doGet() {
@@ -31,12 +31,14 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('☕ كايروكا')
     .addItem('تجهيز الشيتات', 'setup')
     .addItem('تعيين كلمة مرور المدير', 'setManagerPassword')
+    .addItem('تعيين كلمة مرور المسؤول الإداري', 'setAdminPassword')
     .addItem('تعيين كلمة مرور الموظفين', 'setStaffPassword')
     .addToUi();
 }
 
 /* تعمل من داخل الشيت فقط (صاحب الملف) */
 function setManagerPassword() { promptPassword_('manager'); }
+function setAdminPassword() { promptPassword_('admin'); }
 function setStaffPassword() { promptPassword_('staff'); }
 function promptPassword_(role) {
   var ui = SpreadsheetApp.getUi();
@@ -139,15 +141,34 @@ function model_() {
 var READS = {
   bootstrap: function (a, role) {
     var M = model_();
+    // المسؤول الإداري: الخامات والوصفات والمشتريات واقتراحات الأسعار، بدون المبيعات
+    if (role === 'admin') return {
+      role: role, today: today_(), settings: { demo: M.settings.demo, currency: M.settings.currency },
+      materials: materialList_(M), tables: TABLES, suggestions: pendingSuggestions_(M)
+    };
     // الموظف يرى أسماء الخامات ووحداتها فقط: لا أسعار ولا مبيعات ولا أرصدة
-    if (role !== 'manager') return {
+    if (role === 'staff') return {
       role: role, today: today_(), settings: { demo: M.settings.demo },
       materials: Object.keys(M.materials).map(function (k) { return { name: M.materials[k].name, unit: M.materials[k].unit }; })
     };
     return {
       role: role, today: today_(), settings: M.settings, firstSale: M.firstSale, lastSale: M.lastSale, asOf: M.asOf,
-      materials: Object.keys(M.materials).map(function (k) { var m = M.materials[k]; return { name: m.name, unit: m.unit, buyUnit: m.buyUnit, factor: m.factor }; }),
-      tables: TABLES
+      materials: materialList_(M), tables: TABLES, suggestions: pendingSuggestions_(M)
+    };
+  },
+  suggestions: function () { return priceSuggestions_(model_(), today_()); },
+  adminData: function () {
+    var M = model_();
+    var items = Object.keys(M.items).map(function (k) {
+      return { name: M.items[k].name, lines: (M.recipes[k] || []).map(function (l) { return { material: M.materials[l.mk] ? M.materials[l.mk].name : l.material, qty: l.qty }; }) };
+    }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+    return {
+      items: items,
+      materials: Object.keys(M.materials).map(function (k) {
+        var m = M.materials[k];
+        return { name: m.name, unit: m.unit, buyUnit: m.buyUnit, factor: m.factor, price: m.price || null, supplier: m.supplier };
+      }),
+      purchases: readTable_('purchases').sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }).slice(0, 30)
     };
   },
   dashboard: function () { return dashboard_(model_()); },
@@ -172,7 +193,56 @@ var READS = {
 };
 
 var WRITES = {
-  importData: function (a) { requireReal_(); return importData_(a.type, a.rows, a.options || {}); },
+  addInvoice: function (a) {
+    requireReal_();
+    var date = parseDate_(a.date), invoice = String(a.invoice || '').trim(), supplier = String(a.supplier || '').trim();
+    if (!date || date > today_()) throw new Error('تاريخ الفاتورة غير صحيح');
+    var names = materialNames_();
+    var rows = (a.lines || []).map(function (l) {
+      var name = names[normName_(l.material)], qty = parseNum_(l.qty), total = parseNum_(l.total);
+      if (!name) throw new Error('خامة غير معروفة: ' + l.material);
+      if (!(qty > 0) || !(total > 0)) throw new Error('أدخل الكمية والقيمة لكل بند: ' + name);
+      return { date: date, material: name, qty: qty, total: total, supplier: supplier, invoice: invoice };
+    });
+    if (!rows.length) throw new Error('الفاتورة بدون بنود');
+    if (invoice && readTable_('purchases').some(function (p) { return p.invoice === invoice && normName_(p.supplier) === normName_(supplier); })) {
+      throw new Error('هذه الفاتورة مسجلة من قبل لنفس المورد');
+    }
+    var res = importData_('purchases', rows, {});
+    return { saved: res.added };
+  },
+  saveMaterial: function (a) {
+    requireReal_();
+    var m = a.material || {}, existing = materialNames_()[normName_(m.name)];
+    if (!String(m.name || '').trim()) throw new Error('اسم الخامة مطلوب');
+    if (!(parseNum_(m.price) > 0)) throw new Error('أدخل سعر وحدة الشراء');
+    if (!existing && !(String(m.unit || '').trim() && parseNum_(m.factor) > 0)) throw new Error('للخامة الجديدة: أدخل وحدة الاستهلاك ومعامل التحويل');
+    var row = { name: existing || m.name, unit: m.unit, buyUnit: m.buyUnit, factor: m.factor, price: m.price, supplier: m.supplier };
+    // معامل التحويل 0 يعني عدم التغيير
+    if (!(parseNum_(row.factor) > 0)) row.factor = '';
+    var res = importData_('materials', [row], {});
+    if (res.rejected) throw new Error(res.errors[0]);
+    return { added: res.added };
+  },
+  saveRecipe: function (a) {
+    requireReal_();
+    var item = String(a.item || '').trim(), names = materialNames_(), seen = {};
+    if (!item) throw new Error('اسم الصنف مطلوب');
+    var rows = (a.lines || []).map(function (l) {
+      var name = names[normName_(l.material)], qty = parseNum_(l.qty);
+      if (!name) throw new Error('خامة غير معروفة: ' + l.material);
+      if (!(qty > 0)) throw new Error('أدخل كمية صحيحة: ' + name);
+      if (seen[name]) throw new Error('الخامة مكررة في الوصفة: ' + name);
+      seen[name] = 1;
+      return { item: item, material: name, qty: qty };
+    });
+    if (!rows.length) throw new Error('الوصفة بدون مكونات');
+    importData_('recipes', rows, {});
+    return { saved: rows.length };
+  },
+  importData: function (a, role) {
+    if (role === 'admin' && ADMIN_IMPORTS.indexOf(a.type) < 0) throw new Error('هذا النوع من البيانات للمدير فقط');
+    requireReal_(); return importData_(a.type, a.rows, a.options || {}); },
   saveTable: function (a) {
     requireReal_();
     if (['items', 'materials', 'recipes'].indexOf(a.key) < 0) throw new Error('لا يمكن تعديل هذا الجدول');
@@ -185,11 +255,13 @@ var WRITES = {
   saveSettings: function (a) {
     var s = getSettings_(), n = a.settings;
     s.currency = String(n.currency || s.currency).slice(0, 10);
-    ['weekStart', 'coverDays', 'forecastDays', 'defaultWaste'].forEach(function (k) {
+    ['weekStart', 'coverDays', 'forecastDays', 'defaultWaste', 'targetCost', 'priceStep'].forEach(function (k) {
       var v = parseNum_(n[k]);
       if (v != null && v >= 0) s[k] = v;
     });
     s.forecastDays = Math.max(7, s.forecastDays);
+    s.targetCost = Math.min(90, Math.max(5, s.targetCost));
+    s.priceStep = Math.max(1, s.priceStep);
     s.email = String(n.email || '').trim();
     setSettings_(s);
     return s;
@@ -215,8 +287,7 @@ var WRITES = {
     if (!date || date > today) throw new Error('تاريخ الجرد غير صحيح');
     requireReal_();
     if (role !== 'manager' && date < addDays_(today, -1)) throw new Error('يمكن للموظف تسجيل جرد اليوم أو أمس فقط');
-    var materials = {};
-    readTable_('materials').forEach(function (m) { materials[normName_(m.name)] = m.name; });
+    var materials = materialNames_();
     var rows = (a.rows || []).map(function (r) {
       var name = materials[normName_(r.material)];
       if (!name) throw new Error('خامة غير معروفة: ' + r.material);
@@ -229,13 +300,17 @@ var WRITES = {
   },
   changePasswords: function (a) {
     login_('manager', a.current);
-    setPasswords_({ manager: a.manager, staff: a.staff });
+    setPasswords_({ manager: a.manager, admin: a.admin, staff: a.staff });
     return true;
   }
 };
 
-/* ما يسمح به لموظف الجرد. كل ما عداه للمدير فقط */
-var STAFF_ALLOWED = ['bootstrap', 'saveCount'];
+/* ما يسمح به لغير المدير. المدير له كل شيء */
+var ROLE_ALLOWED = {
+  staff: ['bootstrap', 'saveCount'],
+  admin: ['bootstrap', 'adminData', 'suggestions', 'addInvoice', 'saveMaterial', 'saveRecipe', 'importData']
+};
+var ADMIN_IMPORTS = ['recipes', 'materials', 'prices', 'purchases'];
 
 /** نقطة الدخول الوحيدة: تتحقق من الهوية والصلاحية ثم تنفذ */
 function handle_(req) {
@@ -245,15 +320,27 @@ function handle_(req) {
   if (name === 'firstSetup') {
     // في النسخة المحلية فقط. النسخة المشتركة تُضبط كلمات مرورها من الشيت
     if (!isLocal_() || isConfigured_()) throw new Error('غير مسموح');
-    if (!args.manager || !args.staff) throw new Error('أدخل كلمتي المرور');
-    setPasswords_({ manager: args.manager, staff: args.staff });
+    if (!args.manager || !args.admin || !args.staff) throw new Error('أدخل كلمات المرور الثلاث');
+    setPasswords_({ manager: args.manager, admin: args.admin, staff: args.staff });
     return true;
   }
   var role = session_(req.token);
-  if (role !== 'manager' && STAFF_ALLOWED.indexOf(name) < 0) throw new Error('هذه العملية للمدير فقط');
+  if (role !== 'manager' && (ROLE_ALLOWED[role] || []).indexOf(name) < 0) throw new Error('هذه العملية للمدير فقط');
   if (READS.hasOwnProperty(name)) return READS[name](args, role);
   if (!WRITES.hasOwnProperty(name)) throw new Error('طلب غير معروف');
   return locked_(function () { return WRITES[name](args, role); });
+}
+
+function materialList_(M) {
+  return Object.keys(M.materials).map(function (k) { var m = M.materials[k]; return { name: m.name, unit: m.unit, buyUnit: m.buyUnit, factor: m.factor }; });
+}
+function materialNames_() {
+  var out = {};
+  readTable_('materials').forEach(function (m) { out[normName_(m.name)] = m.name; });
+  return out;
+}
+function pendingSuggestions_(M) {
+  return priceSuggestions_(M, today_()).rows.filter(function (r) { return r.status === 'raise' || r.status === 'unpriced'; }).length;
 }
 
 function isLocal_() { return typeof LOCAL_MODE !== 'undefined'; }
@@ -364,7 +451,7 @@ function importData_(type, rows, options) {
     res.added = data.length;
     writeTable_(type, rest.concat(data));
   } else if (type === 'purchases') {
-    var sig = function (p) { return [p.date, normName_(p.material), p.qty, p.total, normName_(p.supplier)].join('|'); };
+    var sig = function (p) { return [p.date, normName_(p.material), p.qty, p.total, normName_(p.supplier), p.invoice || ''].join('|'); };
     var seen = {};
     old.forEach(function (p) { seen[sig(p)] = 1; });
     var fresh = data.filter(function (p) { return !seen[sig(p)]; });
