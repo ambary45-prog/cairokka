@@ -562,6 +562,65 @@
     });
   };
 
+  /* ---------- تقرير مبيعات الأصناف من نظام البيع ---------- */
+  /** يقرأ تقرير «Product Sales»: عناوين فئات، ثم لكل صنف: الاسم والوحدات والإجمالي. يعيد null لغيره */
+  function parsePosReport(sheets) {
+    var num = function (v) { var s = String(v).replace(/,/g, '').trim(); return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null; };
+    var out = { rows: [], from: null, to: null, total: null, units: null }, started = false, category = '';
+    sheets.forEach(function (grid) {
+      grid.forEach(function (row) {
+        var c = row.map(function (v) { return String(v).trim(); }).filter(function (v) { return v !== ''; });
+        if (!c.length) return;
+        if (c[0] === 'Period:') { out.from = posTime(c[1]); out.to = posTime(c[c.length - 1]); return; }
+        if (c.join('|') === 'Category|Units|Total') { started = true; return; }
+        if (!started) return;
+        if (c.length === 1) {
+          // سطر من خانة واحدة: اسم فئة، أو كود الصنف (أرقام) فيتم تجاهله
+          if (num(c[0]) === null) category = c[0] === '(No Category defined)' ? '' : c[0];
+          return;
+        }
+        if (c.length !== 3 || num(c[1]) === null || num(c[2]) === null) return;
+        if (/^total by/i.test(c[0])) { out.units = num(c[1]); out.total = num(c[2]); return; }
+        out.rows.push({ name: c[0].replace(/\s+/g, ' '), category: category, qty: num(c[1]), amount: num(c[2]) });
+      });
+    });
+    if (!out.from || !out.to || !out.rows.length) return null;
+    // يوم العمل يمتد بعد منتصف الليل: أي نهاية قبل السادسة صباحاً تتبع اليوم السابق
+    out.start = out.from.date;
+    out.end = out.to.hour < 6 ? addDays(out.to.date, -1) : out.to.date;
+    if (out.end < out.start) out.end = out.start;
+    return out;
+  }
+  /** «28/12/2026 01:17:00 ص» أو رقم تاريخ Excel */
+  function posTime(v) {
+    if (/^\d+(\.\d+)?$/.test(v)) {
+      var iso = new Date(Math.round((Number(v) - 25569) * 86400000)).toISOString();
+      return { date: iso.slice(0, 10), hour: Number(iso.slice(11, 13)) };
+    }
+    var m = String(v).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):\d{2}(?::\d{2})?\s*(ص|م|AM|PM)?/i);
+    if (!m) return null;
+    var h = Number(m[4]) % 12 + (/م|PM/i.test(m[5] || '') ? 12 : 0);
+    if (!m[5]) h = Number(m[4]);
+    return { date: m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2), hour: h };
+  }
+  /** يوزع كميات الفترة على أيامها بالتساوي مع الحفاظ على الإجماليات */
+  function posSalesRows(rep) {
+    var days = [];
+    for (var d = rep.start; d <= rep.end; d = addDays(d, 1)) days.push(d);
+    var rows = [], n = days.length, round = function (x) { return Math.round(x * 100) / 100; };
+    rep.rows.forEach(function (r) {
+      var doneQty = 0, doneAmount = 0;
+      days.forEach(function (day, i) {
+        var last = i === n - 1;
+        var qty = last ? round(r.qty - doneQty) : Math.round(r.qty * (i + 1) / n) - doneQty;
+        var amount = last ? round(r.amount - doneAmount) : round((r.qty ? r.amount * (doneQty + qty) / r.qty : 0) - doneAmount);
+        doneQty += qty; doneAmount = round(doneAmount + amount);
+        if (qty || amount) rows.push({ date: day, item: r.name, qty: qty, amount: amount });
+      });
+    });
+    return { days: n, rows: rows };
+  }
+
   /* ---------- الاستيراد ---------- */
   function normHead(s) { return String(s).replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim().toLowerCase(); }
 
@@ -594,15 +653,63 @@
         var ws = $('#ws');
         ws.innerHTML = wb.SheetNames.map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('');
         ws.hidden = wb.SheetNames.length < 2;
+        var read = function (name) { return XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '', blankrows: true }); };
         function pick() {
-          grid = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[ws.selectedIndex]], { header: 1, raw: true, defval: '', blankrows: true });
+          grid = read(wb.SheetNames[ws.selectedIndex]);
           mapping();
         }
         ws.onchange = pick;
-        pick();
+        var rep = type === 'sales' ? parsePosReport(wb.SheetNames.map(read)) : null;
+        if (rep) { grid = null; ws.hidden = true; posPreview(rep); }
+        else pick();
       };
       if (csv) reader.readAsText(file, 'utf-8'); else reader.readAsArrayBuffer(file);
     };
+
+    function posPreview(rep) {
+      var sum = function (k) { return Math.round(rep.rows.reduce(function (a, r) { return a + r[k]; }, 0) * 100) / 100; };
+      var match = rep.total === null ? null : Math.abs(sum('amount') - rep.total) < 0.01 && sum('qty') === rep.units;
+      var split = posSalesRows(rep);
+      $('#map').innerHTML = card('تقرير مبيعات الأصناف',
+        '<div class="kpis">' + kpi('الفترة', '<bdi>' + rep.start + '</bdi>', 'إلى <bdi>' + rep.end + '</bdi> (' + num(split.days) + ' يوم)') +
+        kpi('عدد الأصناف', num(rep.rows.length), '') + kpi('الوحدات', num(sum('qty')), '') + kpi('إجمالي المبيعات', money(sum('amount')), '') + '</div>' +
+        (match === null ? '' : '<p>' + (match ? tag(['مطابق لإجمالي التقرير', 'good']) : tag(['لا يطابق إجمالي التقرير: ' + rep.total, 'bad'])) + '</p>') +
+        (split.days > 1 ? '<div class="notice">هذا التقرير إجمالي لعدة أيام وليس يوماً بيوم. سيتم توزيع الكميات بالتساوي على الأيام، فتكون الأرقام اليومية تقريبية. للحصول على تقرير يومي دقيق صدّر تقرير كل يوم منفصلاً.</div>' +
+          '<p><label><input type="checkbox" id="spread"> أوافق على التوزيع التقريبي</label></p>' : '') +
+        '<p><label><input type="checkbox" id="additems" checked> إضافة الأصناف وفئاتها ومتوسط سعر البيع (لا يغيّر ما هو مسجل)</label></p>' +
+        table([
+          ['الصنف', function (r) { return esc(r.name); }],
+          ['الفئة', function (r) { return esc(r.category); }],
+          ['الوحدات', function (r) { return num(r.qty); }],
+          ['القيمة', function (r) { return num(r.amount); }],
+          ['متوسط السعر', function (r) { return r.qty ? num(r.amount / r.qty) : '—'; }]
+        ], rep.rows) +
+        '<p><button class="btn" id="go">استيراد</button></p><div id="result"></div>');
+
+      $('#go').onclick = function () {
+        if (split.days > 1 && !$('#spread').checked) return toast('وافق على التوزيع التقريبي أو ارفع تقرير يوم واحد', true);
+        var b = this; b.disabled = true;
+        var addItems = $('#additems').checked;
+        call('importData', { type: 'sales', rows: split.rows, options: { replace: true } }).then(function (r) {
+          var done = function () {
+            $('#result').innerHTML = '<div class="notice">تم استيراد مبيعات ' + num(rep.rows.length) + ' صنف على ' + num(split.days) + ' يوم.' +
+              r.warnings.concat(r.errors).map(function (w) { return '<br>' + esc(w); }).join('') + '</div>';
+            toast('اكتمل الاستيراد');
+            return refreshBoot();
+          };
+          if (!addItems) return done();
+          return call('table', { key: 'items' }).then(function (items) {
+            var have = {};
+            items.forEach(function (i) { have[normHead(i.name)] = i; });
+            var rows = rep.rows.filter(function (x) { return x.amount > 0 && x.qty > 0; }).map(function (x) {
+              var old = have[normHead(x.name)] || {};
+              return { name: old.name || x.name, category: old.category ? '' : x.category, price: old.price ? '' : Math.round(x.amount / x.qty * 100) / 100 };
+            });
+            return call('importData', { type: 'items', rows: rows }).then(done);
+          });
+        }).then(null, function () { b.disabled = false; });
+      };
+    }
 
     function mapping() {
       var cols = BOOT.tables[type].cols;
