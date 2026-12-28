@@ -7,7 +7,7 @@ read = lambda p: (root / p).read_text(encoding='utf-8')
 html = read('web/Index.html')
 html = html.replace("<?!= include('Styles') ?>", read('web/Styles.html'))
 html = html.replace("<?!= include('Logo') ?>", read('web/Logo.html').strip())
-server = [read('web/local_backend.js')] + [read('src/' + f) for f in ('Logic.gs', 'Auth.gs', 'Code.gs', 'Demo.gs')]
+server = [read('web/local_backend.js'), read('web/price_list.js')] + [read('src/' + f) for f in ('Logic.gs', 'Auth.gs', 'Code.gs', 'Demo.gs')]
 # The local engine only starts when no shared backend is configured
 app = '<script>\n' + '\n'.join(server) + '\n</script>\n' + read('web/App.html')
 html = html.replace("<?!= include('App') ?>", app)

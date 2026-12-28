@@ -71,6 +71,8 @@ The till's **Product Sales** report (.xls) is also recognised on the sales impor
 
 The manager and admin add items and selling prices on the **price list** screen (قائمة الأسعار).
 
+The website starts every browser with the price list in `web/price_list.js`. It only adds missing items and never overwrites a price you entered. A change made on screen stays in that browser; to change what new browsers start with, edit that file and run `python build.py`.
+
 ## How the figures are calculated
 
 - **Theoretical consumption** = quantity sold × recipe.

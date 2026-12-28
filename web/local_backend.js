@@ -138,6 +138,7 @@ function localRequest(req) {
     setTimeout(function () {
       var before = JSON.stringify(snapshot_());
       try {
+        seedPrices_();
         var out = handle_(JSON.parse(JSON.stringify(req)));
         if (JSON.stringify(snapshot_()) !== before) persist_();
         resolve(out === undefined ? null : JSON.parse(JSON.stringify(out)));

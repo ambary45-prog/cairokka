@@ -283,7 +283,10 @@ var WRITES = {
     return s;
   },
   demoLoad: function () {
-    var filled = Object.keys(TABLES).some(function (k) { return readTable_(k).length; });
+    var filled = Object.keys(TABLES).some(function (k) {
+      var rows = readTable_(k);
+      return rows.length && !(k === 'items' && isLocal_() && onlyPriceList_(rows));
+    });
     if (filled) throw new Error('توجد بيانات بالفعل، لا يمكن تحميل البيانات التجريبية فوقها');
     var demo = demoData_(today_());
     Object.keys(demo).forEach(function (k) { writeTable_(k, demo[k]); });
@@ -295,6 +298,8 @@ var WRITES = {
     if (!s.demo) throw new Error('البيانات الحالية ليست تجريبية');
     Object.keys(TABLES).forEach(function (k) { writeTable_(k, []); });
     s.demo = false; setSettings_(s);
+    // تعود قائمة الأسعار المبدئية بعد مسح البيانات التجريبية
+    PropertiesService.getScriptProperties().setProperty('SEEDED', '');
     return true;
   },
   emailDaily: function (a) { return sendDailyReport(a.date); },
