@@ -3,17 +3,17 @@
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   var view = $('#view'), BOOT = null, seq = 0, TOKEN = null, LOCAL = false, FIXED = false;
-  var PAGE_READS = ['dashboard', 'daily', 'periods', 'classes', 'consumption', 'waste', 'stock', 'purchasing', 'table', 'adminData', 'suggestions'];
+  var PAGE_READS = ['dashboard', 'daily', 'periods', 'classes', 'consumption', 'waste', 'stock', 'purchasing', 'table', 'adminData', 'suggestions', 'priceList'];
 
   var PAGES = [
-    ['dashboard', 'لوحة المتابعة'], ['suggest', 'اقتراحات الأسعار'], ['invoice', 'فواتير الشراء'],
+    ['dashboard', 'لوحة المتابعة'], ['pricelist', 'قائمة الأسعار'], ['suggest', 'اقتراحات الأسعار'], ['invoice', 'فواتير الشراء'],
     ['matprice', 'أسعار الخامات'], ['recipe', 'إضافة وصفة'], ['import', 'استيراد البيانات'], ['daily', 'تقرير المبيعات اليومي'],
     ['periods', 'المبيعات والأرباح'], ['classes', 'تصنيف الأصناف'], ['consumption', 'استهلاك الخامات'],
     ['stock', 'المخزون والتنبيهات'], ['count', 'الجرد'], ['waste', 'الهالك'],
     ['purchasing', 'المشتريات والتوقعات'], ['master', 'الأصناف والوصفات والخامات'], ['settings', 'الإعدادات']
   ];
   // صفحات المسؤول الإداري وموظف الجرد. المدير يرى الكل
-  var ROLE_PAGES = { admin: ['suggest', 'invoice', 'matprice', 'recipe', 'import'], staff: ['count'] };
+  var ROLE_PAGES = { admin: ['pricelist', 'suggest', 'invoice', 'matprice', 'recipe', 'import'], staff: ['count'] };
   var SUGGEST = { raise: ['ارفع السعر', 'bad'], unpriced: ['بدون سعر بيع', 'warn'], incomplete: ['سعر خامة ناقص', 'warn'], watch: ['التكلفة ارتفعت', ''], ok: ['مناسب', 'good'] };
   var STATUS = { out: ['نفد', 'bad'], low: ['منخفض', 'bad'], near: ['اقترب من الحد', 'warn'], ok: ['متوفر', 'good'] };
   var WASTE = { high: ['أعلى من المقبول', 'bad'], check: ['راجع الجرد أو الوصفة', 'warn'], ok: ['ضمن المقبول', 'good'], nouse: ['لا يوجد استهلاك', ''] };
@@ -501,6 +501,39 @@
     });
   };
 
+  R.pricelist = function () {
+    return call('priceList').then(function (items) {
+      var cats = {};
+      items.forEach(function (i) { if (i.category) cats[i.category] = 1; });
+      var list = function (id, values) { return '<datalist id="' + id + '">' + values.map(function (v) { return '<option value="' + esc(v) + '">'; }).join('') + '</datalist>'; };
+      view.innerHTML = card('إضافة صنف أو تعديل سعره', '<form id="price" class="bar"><label>الصنف<input name="item" list="pitems" required></label>' + list('pitems', items.map(function (i) { return i.name; })) +
+        '<label>الفئة<input name="category" list="pcats"></label>' + list('pcats', Object.keys(cats)) +
+        '<label>سعر البيع<input type="number" name="price" min="0" step="any" required></label><button class="btn save">حفظ</button></form>') +
+        card('قائمة الأسعار', '<div class="bar"><input id="q" placeholder="بحث"></div>' + table([
+          ['الصنف', function (r) { return esc(r.name); }],
+          ['الفئة', function (r) { return esc(r.category) || '—'; }],
+          ['سعر البيع', function (r) { return r.price ? money(r.price) : tag(['بدون سعر', 'warn']); }]
+        ], items, 'لا توجد أصناف بعد'));
+      var form = $('#price'), itemInput = $('[name=item]', form), category = $('[name=category]', form), price = $('[name=price]', form);
+      var fill = function (i) { category.value = i ? i.category : ''; price.value = i && i.price ? i.price : ''; };
+      itemInput.onchange = function () {
+        var v = normHead(this.value);
+        fill(items.filter(function (i) { return normHead(i.name) === v; })[0]);
+      };
+      $('#q').oninput = function () {
+        var q = normHead(this.value);
+        $$('tbody tr', view).forEach(function (row) { row.hidden = !!q && normHead(row.textContent).indexOf(q) < 0; });
+      };
+      form.onsubmit = function (e) {
+        e.preventDefault();
+        submit(form, 'savePrice', { item: { name: itemInput.value, category: category.value, price: price.value } }, function (r) {
+          toast(r.added ? 'تمت إضافة الصنف' : 'تم تحديث السعر');
+          go('pricelist');
+        });
+      };
+    });
+  };
+
   R.matprice = function () {
     return call('adminData').then(function (d) {
       view.innerHTML = card('إضافة خامة أو تحديث سعرها', '<form id="mat" class="bar"><label>الخامة<input name="name" list="names" required></label><datalist id="names">' +
@@ -566,7 +599,7 @@
   /** يقرأ تقرير «Product Sales»: عناوين فئات، ثم لكل صنف: الاسم والوحدات والإجمالي. يعيد null لغيره */
   function parsePosReport(sheets) {
     var num = function (v) { var s = String(v).replace(/,/g, '').trim(); return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null; };
-    var out = { rows: [], from: null, to: null, total: null, units: null }, started = false, category = '';
+    var out = { rows: [], from: null, to: null, total: null, units: null, skipped: { n: 0, qty: 0, amount: 0 } }, started = false, category = '';
     sheets.forEach(function (grid) {
       grid.forEach(function (row) {
         var c = row.map(function (v) { return String(v).trim(); }).filter(function (v) { return v !== ''; });
@@ -581,6 +614,7 @@
         }
         if (c.length !== 3 || num(c[1]) === null || num(c[2]) === null) return;
         if (/^total by/i.test(c[0])) { out.units = num(c[1]); out.total = num(c[2]); return; }
+        if (/^\(no .*defined\)$/i.test(c[0])) { out.skipped.n++; out.skipped.qty += num(c[1]); out.skipped.amount += num(c[2]); return; }
         out.rows.push({ name: c[0].replace(/\s+/g, ' '), category: category, qty: num(c[1]), amount: num(c[2]) });
       });
     });
@@ -668,12 +702,13 @@
 
     function posPreview(rep) {
       var sum = function (k) { return Math.round(rep.rows.reduce(function (a, r) { return a + r[k]; }, 0) * 100) / 100; };
-      var match = rep.total === null ? null : Math.abs(sum('amount') - rep.total) < 0.01 && sum('qty') === rep.units;
+      var match = rep.total === null ? null : Math.abs(sum('amount') + rep.skipped.amount - rep.total) < 0.01 && sum('qty') + rep.skipped.qty === rep.units;
       var split = posSalesRows(rep);
       $('#map').innerHTML = card('تقرير مبيعات الأصناف',
         '<div class="kpis">' + kpi('الفترة', '<bdi>' + rep.start + '</bdi>', 'إلى <bdi>' + rep.end + '</bdi> (' + num(split.days) + ' يوم)') +
         kpi('عدد الأصناف', num(rep.rows.length), '') + kpi('الوحدات', num(sum('qty')), '') + kpi('إجمالي المبيعات', money(sum('amount')), '') + '</div>' +
         (match === null ? '' : '<p>' + (match ? tag(['مطابق لإجمالي التقرير', 'good']) : tag(['لا يطابق إجمالي التقرير: ' + rep.total, 'bad'])) + '</p>') +
+        (rep.skipped.n ? '<p class="muted">لن يتم استيراد سطور بدون اسم صنف: ' + num(rep.skipped.qty) + ' وحدة بقيمة ' + money(rep.skipped.amount) + '.</p>' : '') +
         (split.days > 1 ? '<div class="notice">هذا التقرير إجمالي لعدة أيام وليس يوماً بيوم. سيتم توزيع الكميات بالتساوي على الأيام، فتكون الأرقام اليومية تقريبية. للحصول على تقرير يومي دقيق صدّر تقرير كل يوم منفصلاً.</div>' +
           '<p><label><input type="checkbox" id="spread"> أوافق على التوزيع التقريبي</label></p>' : '') +
         '<p><label><input type="checkbox" id="additems" checked> إضافة الأصناف وفئاتها ومتوسط سعر البيع (لا يغيّر ما هو مسجل)</label></p>' +

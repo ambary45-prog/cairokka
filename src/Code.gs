@@ -171,6 +171,12 @@ var READS = {
       purchases: readTable_('purchases').sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }).slice(0, 30)
     };
   },
+  priceList: function () {
+    var M = model_();
+    return Object.keys(M.items).map(function (k) {
+      return { name: M.items[k].name, category: M.items[k].category || '', price: M.items[k].price || null };
+    }).sort(function (a, b) { return a.category.localeCompare(b.category) || a.name.localeCompare(b.name); });
+  },
   dashboard: function () { return dashboard_(model_()); },
   daily: function (a) { return dailyReport_(model_(), a.date); },
   periods: function (a) { return periods_(model_(), a.type); },
@@ -240,6 +246,16 @@ var WRITES = {
     importData_('recipes', rows, {});
     return { saved: rows.length };
   },
+  savePrice: function (a) {
+    requireReal_();
+    var it = a.item || {}, name = String(it.name || '').trim(), price = parseNum_(it.price);
+    if (!name) throw new Error('اسم الصنف مطلوب');
+    if (!(price > 0)) throw new Error('أدخل سعر البيع');
+    var old = readTable_('items').filter(function (r) { return normName_(r.name) === normName_(name); })[0];
+    var res = importData_('items', [{ name: old ? old.name : name, category: String(it.category || '').trim(), price: price }], {});
+    if (res.rejected) throw new Error(res.errors[0]);
+    return { added: !old };
+  },
   importData: function (a, role) {
     if (role === 'admin' && ADMIN_IMPORTS.indexOf(a.type) < 0) throw new Error('هذا النوع من البيانات للمدير فقط');
     requireReal_(); return importData_(a.type, a.rows, a.options || {}); },
@@ -308,7 +324,7 @@ var WRITES = {
 /* ما يسمح به لغير المدير. المدير له كل شيء */
 var ROLE_ALLOWED = {
   staff: ['bootstrap', 'saveCount'],
-  admin: ['bootstrap', 'adminData', 'suggestions', 'addInvoice', 'saveMaterial', 'saveRecipe', 'importData']
+  admin: ['bootstrap', 'adminData', 'suggestions', 'addInvoice', 'saveMaterial', 'saveRecipe', 'importData', 'priceList', 'savePrice']
 };
 var ADMIN_IMPORTS = ['recipes', 'materials', 'prices', 'purchases'];
 

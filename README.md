@@ -67,7 +67,9 @@ For each item with a recipe, the app compares today's material cost with the sel
 
 Each import screen has a template download and matches your own column names.
 
-The till's **Product Sales** report (.xls) is also recognised on the sales import screen, with its categories and average prices. It holds one total per item for the whole period: export one day at a time for accurate daily figures. A longer period can be imported, spread evenly over its days.
+The till's **Product Sales** report (.xls) is also recognised on the sales import screen, with its categories and average prices. It holds one total per item for the whole period: export one day at a time for accurate daily figures. A longer period can be imported, spread evenly over its days. Lines with no product name are skipped.
+
+The manager and admin add items and selling prices on the **price list** screen (قائمة الأسعار).
 
 ## How the figures are calculated
 
