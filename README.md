@@ -14,9 +14,17 @@ Each has its own password. If you set up before the admin login existed, the man
 
 ## Fixed passwords for the website
 
-Without this, each browser asks you to create its own passwords. Run `python set_passwords.py` and type the three passwords: it writes salted hashes to `docs/config.js` and publishes them. Every browser then asks only to sign in, and nobody can change the passwords from the app. Run it again to change them.
+Without this, each browser asks you to create its own passwords. Run `python set_passwords.py` and type the three passwords: it writes salted hashes to `docs/config.js` and publishes them. Every browser then asks only to sign in, and nobody can change the passwords from the app. Run it again to change them, or name one user to set only that one, for example `python set_passwords.py cashier`.
 
 The hashes are public in the repository, so use long passwords that you use nowhere else: a short one can be guessed offline. In "this browser only" mode this remains a screen lock, not protection against someone skilled with the browser's developer tools.
+
+## Cashier and tables
+
+The **cashier** sees a numbered table map: open a table, add items from the price list, print the cheque, split it by items or equally, move or merge tables, and take cash or card. The **manager** and **admin** add, rename and remove tables (names are handy for regular customers).
+
+Paid cheques are added to sales automatically, so do not also import the till report for the same days: the import replaces those dates. Items removed from an order are logged for the manager. Cheque details are kept for 60 days; their totals stay in sales.
+
+In "this browser only" mode, tables, orders and cheques live on the cashier's device alone. Connect the shared Google Sheet to see them from other devices.
 
 ## Two ways to run it
 
@@ -40,7 +48,7 @@ With `docs/config.js` left empty it runs in "this browser only" mode. The first 
 
 1. Create a Google Sheet, then **Extensions → Apps Script**.
 2. In **Project Settings**, show the `appsscript.json` manifest.
-3. Create script files `Auth`, `Code`, `Demo`, `Logic` with the contents of `src/`, and replace `appsscript.json`.
+3. Create script files `Auth`, `Code`, `Demo`, `Logic`, `Pos` with the contents of `src/`, and replace `appsscript.json`.
 4. Select `setup`, press **Run**, approve the permissions.
 5. Reload the Sheet. From the **☕ كايروكا** menu, set the manager, admin and staff passwords.
 6. **Deploy → New deployment → Web app**. Execute as: *Me*. Who has access: *Anyone*.

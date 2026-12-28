@@ -3,7 +3,7 @@
  * كلمات المرور لا تُحفظ كما هي، بل بصمة مشفرة لها، ويتم التحقق داخل الخادم.
  */
 
-var ROLES = { manager: 'المدير', admin: 'المسؤول الإداري', staff: 'موظف الجرد' };
+var ROLES = { manager: 'المدير', admin: 'المسؤول الإداري', staff: 'موظف الجرد', cashier: 'الكاشير' };
 var SESSION_SECONDS = 21600; // ٦ ساعات من آخر استخدام
 var MAX_FAILS = 10;          // ثم إيقاف الدخول ربع ساعة
 var MIN_PASSWORD = 8;
@@ -61,7 +61,7 @@ function login_(role, password) {
   var fails = Number(cache.get('fails:' + role) || 0);
   if (fails >= MAX_FAILS) throw new Error('محاولات خاطئة كثيرة. حاول مرة أخرى بعد ربع ساعة');
   var a = authData_();
-  if (!a[role]) throw new Error('لم تُضبط كلمة مرور هذا المستخدم بعد. يضبطها المدير من الإعدادات');
+  if (!a[role]) throw new Error('لم تُضبط كلمة مرور هذا المستخدم بعد. يضبطها المدير');
   if (hash_(String(password || ''), a[role].salt, a[role].n) !== a[role].hash) {
     cache.put('fails:' + role, String(fails + 1), 900);
     throw new Error('كلمة المرور غير صحيحة');

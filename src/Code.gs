@@ -10,7 +10,11 @@ var TABLES = {
   recipes:   { sheet: 'الوصفات',         cols: [['item', 'الصنف', 'text'], ['material', 'الخامة', 'text'], ['qty', 'الكمية بوحدة الاستهلاك', 'num']] },
   prices:    { sheet: 'سجل الأسعار',     cols: [['date', 'التاريخ', 'date'], ['material', 'الخامة', 'text'], ['price', 'سعر وحدة الشراء', 'num']] },
   counts:    { sheet: 'الجرد',           cols: [['date', 'التاريخ', 'date'], ['material', 'الخامة', 'text'], ['qty', 'الكمية الفعلية بوحدة الاستهلاك', 'num']] },
-  purchases: { sheet: 'المشتريات',       cols: [['date', 'التاريخ', 'date'], ['material', 'الخامة', 'text'], ['qty', 'الكمية بوحدة الشراء', 'num'], ['total', 'إجمالي القيمة', 'num'], ['supplier', 'المورد', 'text'], ['invoice', 'رقم الفاتورة', 'text']] }
+  purchases: { sheet: 'المشتريات',       cols: [['date', 'التاريخ', 'date'], ['material', 'الخامة', 'text'], ['qty', 'الكمية بوحدة الشراء', 'num'], ['total', 'إجمالي القيمة', 'num'], ['supplier', 'المورد', 'text'], ['invoice', 'رقم الفاتورة', 'text']] },
+  floor:     { sheet: 'الطاولات',        cols: [['num', 'رقم الطاولة', 'num'], ['name', 'الاسم', 'text']] },
+  orders:    { sheet: 'الطلبات المفتوحة', cols: [['id', 'المعرف', 'text'], ['table', 'الطاولة', 'num'], ['item', 'الصنف', 'text'], ['qty', 'الكمية', 'num'], ['price', 'السعر', 'num'], ['note', 'ملاحظة', 'text'], ['opened', 'وقت الفتح', 'text'], ['printed', 'طُبع', 'num']] },
+  bills:     { sheet: 'الشيكات',         cols: [['bill', 'رقم الشيك', 'num'], ['date', 'التاريخ', 'date'], ['time', 'الوقت', 'text'], ['table', 'الطاولة', 'num'], ['tname', 'اسم الطاولة', 'text'], ['item', 'الصنف', 'text'], ['qty', 'الكمية', 'num'], ['price', 'السعر', 'num'], ['amount', 'القيمة', 'num'], ['payment', 'طريقة الدفع', 'text']] },
+  voids:     { sheet: 'المحذوفات',       cols: [['date', 'التاريخ', 'date'], ['time', 'الوقت', 'text'], ['table', 'الطاولة', 'num'], ['item', 'الصنف', 'text'], ['qty', 'الكمية', 'num'], ['amount', 'القيمة', 'num'], ['printed', 'وقت الحذف', 'text'], ['role', 'المستخدم', 'text']] }
 };
 
 var DEFAULT_SETTINGS = { currency: 'ج.م', weekStart: 6, coverDays: 7, forecastDays: 28, defaultWaste: 3, targetCost: 30, priceStep: 5, email: '', demo: false };
@@ -33,6 +37,7 @@ function onOpen() {
     .addItem('تعيين كلمة مرور المدير', 'setManagerPassword')
     .addItem('تعيين كلمة مرور المسؤول الإداري', 'setAdminPassword')
     .addItem('تعيين كلمة مرور الموظفين', 'setStaffPassword')
+    .addItem('تعيين كلمة مرور الكاشير', 'setCashierPassword')
     .addToUi();
 }
 
@@ -40,6 +45,7 @@ function onOpen() {
 function setManagerPassword() { promptPassword_('manager'); }
 function setAdminPassword() { promptPassword_('admin'); }
 function setStaffPassword() { promptPassword_('staff'); }
+function setCashierPassword() { promptPassword_('cashier'); }
 function promptPassword_(role) {
   var ui = SpreadsheetApp.getUi();
   var res = ui.prompt('كلمة مرور ' + ROLES[role], '٨ خانات على الأقل', ui.ButtonSet.OK_CANCEL);
@@ -139,7 +145,18 @@ function model_() {
 /* ---------- الواجهة البرمجية ---------- */
 
 var READS = {
+  pos: function () { return posState_(); },
+  shift: function (a, role) { return shift_(a, role); },
+  floor: function () {
+    var busy = {};
+    readTable_('orders').forEach(function (o) { busy[o.table] = true; });
+    return floor_().map(function (t) { return { num: t.num, name: t.name, busy: !!busy[t.num] }; });
+  },
   bootstrap: function (a, role) {
+    if (role === 'cashier') {
+      var s = getSettings_();
+      return { role: role, today: today_(), settings: { demo: s.demo, currency: s.currency } };
+    }
     var M = model_();
     // المسؤول الإداري: الخامات والوصفات والمشتريات واقتراحات الأسعار، بدون المبيعات
     if (role === 'admin') return {
@@ -199,6 +216,12 @@ var READS = {
 };
 
 var WRITES = {
+  saveFloor: function (a) { requireReal_(); return saveFloor_(a); },
+  posAdd: function (a) { requireReal_(); return posAdd_(a); },
+  posQty: function (a, role) { requireReal_(); return posQty_(a, role); },
+  posPrint: function (a) { requireReal_(); return posPrint_(a); },
+  posMove: function (a) { requireReal_(); return posMove_(a); },
+  posPay: function (a) { requireReal_(); return posPay_(a); },
   addInvoice: function (a) {
     requireReal_();
     var date = parseDate_(a.date), invoice = String(a.invoice || '').trim(), supplier = String(a.supplier || '').trim();
@@ -285,7 +308,7 @@ var WRITES = {
   demoLoad: function () {
     var filled = Object.keys(TABLES).some(function (k) {
       var rows = readTable_(k);
-      return rows.length && !(k === 'items' && isLocal_() && onlyPriceList_(rows));
+      return k !== 'floor' && rows.length && !(k === 'items' && isLocal_() && onlyPriceList_(rows));
     });
     if (filled) throw new Error('توجد بيانات بالفعل، لا يمكن تحميل البيانات التجريبية فوقها');
     var demo = demoData_(today_());
@@ -300,6 +323,7 @@ var WRITES = {
     s.demo = false; setSettings_(s);
     // تعود قائمة الأسعار المبدئية بعد مسح البيانات التجريبية
     PropertiesService.getScriptProperties().setProperty('SEEDED', '');
+    PropertiesService.getScriptProperties().setProperty('FLOOR', '');
     return true;
   },
   emailDaily: function (a) { return sendDailyReport(a.date); },
@@ -321,7 +345,7 @@ var WRITES = {
   },
   changePasswords: function (a) {
     login_('manager', a.current);
-    setPasswords_({ manager: a.manager, admin: a.admin, staff: a.staff });
+    setPasswords_({ manager: a.manager, admin: a.admin, staff: a.staff, cashier: a.cashier });
     return true;
   }
 };
@@ -329,7 +353,8 @@ var WRITES = {
 /* ما يسمح به لغير المدير. المدير له كل شيء */
 var ROLE_ALLOWED = {
   staff: ['bootstrap', 'saveCount'],
-  admin: ['bootstrap', 'adminData', 'suggestions', 'addInvoice', 'saveMaterial', 'saveRecipe', 'importData', 'priceList', 'savePrice']
+  admin: ['bootstrap', 'adminData', 'suggestions', 'addInvoice', 'saveMaterial', 'saveRecipe', 'importData', 'priceList', 'savePrice', 'floor', 'saveFloor'],
+  cashier: ['bootstrap', 'pos', 'shift', 'posAdd', 'posQty', 'posPrint', 'posMove', 'posPay']
 };
 var ADMIN_IMPORTS = ['recipes', 'materials', 'prices', 'purchases'];
 
@@ -342,7 +367,7 @@ function handle_(req) {
     // في النسخة المحلية فقط. النسخة المشتركة تُضبط كلمات مرورها من الشيت
     if (!isLocal_() || isConfigured_()) throw new Error('غير مسموح');
     if (!args.manager || !args.admin || !args.staff) throw new Error('أدخل كلمات المرور الثلاث');
-    setPasswords_({ manager: args.manager, admin: args.admin, staff: args.staff });
+    setPasswords_({ manager: args.manager, admin: args.admin, staff: args.staff, cashier: args.cashier });
     return true;
   }
   var role = session_(req.token);
@@ -460,6 +485,7 @@ function importData_(type, rows, options) {
       var keep = old.filter(function (r) { return !dates[r.date]; });
       res.updated = old.length - keep.length;
       old = keep;
+      if (readTable_('bills').some(function (b) { return dates[b.date]; })) res.warnings.push('تنبيه: الاستيراد استبدل مبيعات أيام سُجلت فيها شيكات من شاشة الكاشير');
     }
     res.added = data.length;
     writeTable_(type, old.concat(data));

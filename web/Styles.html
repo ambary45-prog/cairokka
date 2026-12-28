@@ -64,6 +64,45 @@ input, select { font: inherit; color: var(--green); border: 1px solid #b9c3bc; b
 body.locked #gate { display: block; }
 body.locked #side, body.locked main { display: none; }
 #menu { display: none; }
+/* ---------- الكاشير ---------- */
+#view.busy { opacity: .6; pointer-events: none; }
+.floor { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 14px; }
+.tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; aspect-ratio: 1; font: inherit; color: var(--green); background: var(--card); border: 3px solid var(--line); border-radius: 20px; padding: 6px; cursor: pointer; overflow: hidden; }
+.tile b { font-size: 32px; line-height: 1.1; }
+.tile span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tile small { color: var(--muted); }
+.tile.busy { background: var(--orange); border-color: var(--orange); color: #fff; }
+.tile.printed { background: var(--green); border-color: var(--green); color: #fff; }
+.tile.busy small, .tile.printed small { color: inherit; }
+.legend .k-free { background: #fff; border: 1px solid var(--muted); }
+.tname { margin: 0; align-self: center; font-size: 20px; }
+.posgrid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); gap: 16px; align-items: start; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.chips button { font: inherit; border: 1px solid var(--orange); background: #fff; color: var(--green); border-radius: 20px; padding: 6px 12px; cursor: pointer; }
+.chips button.on { background: var(--green); border-color: var(--green); color: #fff; }
+.menu { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+.menu button { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; min-height: 68px; font: inherit; color: var(--green); background: var(--orange-soft); border: 0; border-radius: 10px; padding: 8px; cursor: pointer; }
+.menu button[hidden] { display: none; }
+.ol { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px dashed var(--line); padding: 8px 0; }
+.ol small { display: block; color: var(--muted); }
+.qty { display: flex; align-items: center; gap: 8px; }
+.qty button { width: 40px; height: 40px; font-size: 20px; border: 1px solid var(--orange); background: #fff; border-radius: 8px; cursor: pointer; }
+.pick { font-size: 11px; color: var(--muted); }
+.pick input { display: block; width: 80px; }
+.sum { display: flex; justify-content: space-between; font-size: 18px; margin: 12px 0; }
+.even { border-top: 1px solid var(--line); padding-top: 12px; }
+.gototal { display: none; }
+#receipt { display: none; }
+@media print {
+  body.printing > * { display: none !important; }
+  body.printing > #receipt { display: block !important; }
+  .slip { width: 72mm; margin: 0 auto; text-align: center; font-size: 12px; color: #000; break-after: page; }
+  .slip:last-child { break-after: auto; }
+  .slip img { width: 26mm; height: 26mm; }
+  .slip h3 { margin: 4px 0; }
+  .rl { display: flex; justify-content: space-between; gap: 8px; text-align: start; border-bottom: 1px dotted #999; padding: 3px 0; }
+  .rl.total { font-weight: 700; font-size: 14px; border-bottom: 2px solid #000; }
+}
 /* ---------- الموبايل ---------- */
 @media screen and (max-width: 760px) {
   body { display: block; }
@@ -105,7 +144,14 @@ body.locked #side, body.locked main { display: none; }
   .chart { gap: 2px; height: 140px; }
   .chart div { min-width: 0; }
   .chart div:nth-child(even) span { visibility: hidden; }
-  #toast { left: 10px; right: 10px; max-width: none; bottom: 12px; }
+  #toast { left: 10px; right: 10px; max-width: none; bottom: 66px; }
   body.locked { padding: 12px 0; }
+  .posgrid { grid-template-columns: minmax(0, 1fr); }
+  .floor { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .menu { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chips { flex-wrap: nowrap; overflow-x: auto; }
+  .chips button { flex: none; min-height: 40px; }
+  .qty button { width: 44px; height: 44px; }
+  .gototal { display: block; position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 7; font: inherit; font-size: 16px; min-height: 48px; color: #fff; background: var(--green); border: 2px solid var(--orange); border-radius: 12px; }
 }
 </style>

@@ -50,7 +50,7 @@ var CacheService = { getScriptCache: function () { return {
 }; } };
 var Utilities = {
   // اليوم حسب توقيت الجهاز
-  formatDate: function (d) { return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); },
+  formatDate: function (d, tz, format) { var iso = new Date(d - d.getTimezoneOffset() * 60000).toISOString(); return format === 'HH:mm' ? iso.slice(11, 16) : iso.slice(0, 10); },
   getUuid: function () { return Array.from(crypto.getRandomValues(new Uint8Array(16)), function (b) { return b.toString(16).padStart(2, '0'); }).join(''); },
   computeDigest: function (alg, text) { return sha256_(new TextEncoder().encode(text)); },
   base64Encode: function (bytes) { return btoa(String.fromCharCode.apply(null, bytes)); },

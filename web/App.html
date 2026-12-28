@@ -3,17 +3,17 @@
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   var view = $('#view'), BOOT = null, seq = 0, TOKEN = null, LOCAL = false, FIXED = false;
-  var PAGE_READS = ['dashboard', 'daily', 'periods', 'classes', 'consumption', 'waste', 'stock', 'purchasing', 'table', 'adminData', 'suggestions', 'priceList'];
+  var PAGE_READS = ['dashboard', 'daily', 'periods', 'classes', 'consumption', 'waste', 'stock', 'purchasing', 'table', 'adminData', 'suggestions', 'priceList', 'pos', 'shift', 'floor'];
 
   var PAGES = [
-    ['dashboard', 'لوحة المتابعة'], ['pricelist', 'قائمة الأسعار'], ['suggest', 'اقتراحات الأسعار'], ['invoice', 'فواتير الشراء'],
+    ['pos', 'الطاولات'], ['shift', 'الشيكات وتقفيل اليوم'], ['floor', 'إدارة الطاولات'], ['dashboard', 'لوحة المتابعة'], ['pricelist', 'قائمة الأسعار'], ['suggest', 'اقتراحات الأسعار'], ['invoice', 'فواتير الشراء'],
     ['matprice', 'أسعار الخامات'], ['recipe', 'إضافة وصفة'], ['import', 'استيراد البيانات'], ['daily', 'تقرير المبيعات اليومي'],
     ['periods', 'المبيعات والأرباح'], ['classes', 'تصنيف الأصناف'], ['consumption', 'استهلاك الخامات'],
     ['stock', 'المخزون والتنبيهات'], ['count', 'الجرد'], ['waste', 'الهالك'],
     ['purchasing', 'المشتريات والتوقعات'], ['master', 'الأصناف والوصفات والخامات'], ['settings', 'الإعدادات']
   ];
   // صفحات المسؤول الإداري وموظف الجرد. المدير يرى الكل
-  var ROLE_PAGES = { admin: ['pricelist', 'suggest', 'invoice', 'matprice', 'recipe', 'import'], staff: ['count'] };
+  var ROLE_PAGES = { cashier: ['pos', 'shift'], admin: ['floor', 'pricelist', 'suggest', 'invoice', 'matprice', 'recipe', 'import'], staff: ['count'] };
   var SUGGEST = { raise: ['ارفع السعر', 'bad'], unpriced: ['بدون سعر بيع', 'warn'], incomplete: ['سعر خامة ناقص', 'warn'], watch: ['التكلفة ارتفعت', ''], ok: ['مناسب', 'good'] };
   var STATUS = { out: ['نفد', 'bad'], low: ['منخفض', 'bad'], near: ['اقترب من الحد', 'warn'], ok: ['متوفر', 'good'] };
   var WASTE = { high: ['أعلى من المقبول', 'bad'], check: ['راجع الجرد أو الوصفة', 'warn'], ok: ['ضمن المقبول', 'good'], nouse: ['لا يوجد استهلاك', ''] };
@@ -869,7 +869,7 @@
       (FIXED ? '' : card('تغيير كلمات المرور', '<form id="pass" class="bar"><label>كلمة مرور المدير الحالية<input type="password" name="current" required autocomplete="current-password"></label>' +
         '<label>كلمة مرور جديدة للمدير (اختياري)<input type="password" name="manager" minlength="8" autocomplete="new-password"></label>' +
         '<label>كلمة مرور جديدة للمسؤول الإداري (اختياري)<input type="password" name="admin" minlength="8" autocomplete="new-password"></label>' +
-        '<label>كلمة مرور جديدة للموظفين (اختياري)<input type="password" name="staff" minlength="8" autocomplete="new-password"></label><button class="btn">تغيير</button></form>')) +
+        '<label>كلمة مرور جديدة للموظفين (اختياري)<input type="password" name="staff" minlength="8" autocomplete="new-password"></label><label>كلمة مرور جديدة للكاشير (اختياري)<input type="password" name="cashier" minlength="8" autocomplete="new-password"></label><button class="btn">تغيير</button></form>')) +
       (LOCAL ? card('نسخة احتياطية', '<p>البيانات محفوظة في هذا المتصفح فقط. احفظ نسخة احتياطية بشكل دوري.</p><div class="bar"><button class="btn" id="backup">تنزيل نسخة</button><label>استرجاع نسخة<input type="file" id="restore" accept=".json"></label></div>') : '') +
       (s.demo ? card('البيانات التجريبية', '<p>امسحها قبل إدخال بياناتك الحقيقية.</p><button class="btn" id="clear">مسح البيانات التجريبية</button>') : '');
     $('#set').onsubmit = function (e) {
@@ -881,8 +881,8 @@
     if (!FIXED) $('#pass').onsubmit = function (e) {
       e.preventDefault();
       var f = this.elements;
-      if (!f.manager.value && !f.admin.value && !f.staff.value) return toast('اكتب كلمة المرور الجديدة', true);
-      call('changePasswords', { current: f.current.value, manager: f.manager.value, admin: f.admin.value, staff: f.staff.value }).then(function () {
+      if (!f.manager.value && !f.admin.value && !f.staff.value && !f.cashier.value) return toast('اكتب كلمة المرور الجديدة', true);
+      call('changePasswords', { current: f.current.value, manager: f.manager.value, admin: f.admin.value, staff: f.staff.value, cashier: f.cashier.value }).then(function () {
         showLogin(); toast('تم التغيير، سجل الدخول من جديد');
       });
     };
@@ -909,6 +909,250 @@
     };
   };
 
+  /* ---------- الكاشير ---------- */
+  var POS = { table: null, cat: null, split: false };
+
+  function elapsed(opened) {
+    if (!opened) return '';
+    var d = new Date(), m = d.getHours() * 60 + d.getMinutes() - (Number(opened.slice(0, 2)) * 60 + Number(opened.slice(3, 5)));
+    if (m < 0) m += 1440;
+    return m < 60 ? m + ' د' : Math.floor(m / 60) + ' س ' + (m % 60) + ' د';
+  }
+  function orderOf(d, num) { return d.orders.filter(function (o) { return o.table === num; }); }
+  function totalOf(lines) { return Math.round(lines.reduce(function (t, o) { return t + o.qty * o.price; }, 0) * 100) / 100; }
+  function tableTitle(num, name) { return 'طاولة ' + num + (name ? ' — ' + esc(name) : ''); }
+
+  /** يطبع الشيك فقط: بقية الصفحة تُخفى أثناء الطباعة */
+  function printReceipt(slips) {
+    var box = $('#receipt');
+    box.innerHTML = slips.map(function (s) {
+      return '<div class="slip"><img src="' + LOGO + '" alt=""><h3>كايروكا</h3>' +
+        '<p>' + (s.number ? 'شيك رقم ' + s.number : 'فاتورة مبدئية') + '<br>' + tableTitle(s.table, s.tname) + '<br><bdi>' + s.date + ' ' + s.time + '</bdi></p>' +
+        s.lines.map(function (l) { return '<div class="rl"><span>' + esc(l.item) + ' × ' + l.qty + '</span><span>' + num(l.qty * l.price) + '</span></div>'; }).join('') +
+        '<div class="rl total"><span>الإجمالي</span><span>' + money(s.total) + '</span></div>' +
+        (s.share ? '<div class="rl total"><span>نصيب الفرد (' + s.share.i + ' من ' + s.share.n + ')</span><span>' + money(s.share.amount) + '</span></div>' : '') +
+        (s.payment ? '<p>الدفع: ' + s.payment + '</p>' : '') + '<p>شكراً لزيارتكم</p></div>';
+    }).join('');
+    document.body.classList.add('printing');
+    window.print();
+  }
+  window.addEventListener('afterprint', function () { document.body.classList.remove('printing'); });
+
+  R.pos = function () {
+    var mine = seq;
+    return call('pos').then(function (d) {
+      if (mine !== seq) return;
+      if (POS.table != null && !d.tables.some(function (t) { return t.num === POS.table; })) POS.table = null;
+      if (POS.table == null) floorMap(d); else tableView(d);
+    });
+  };
+
+  function floorMap(d) {
+    var open = d.tables.filter(function (t) { return orderOf(d, t.num).length; }).length;
+    view.innerHTML = '<div class="bar"><button class="btn alt" id="reload">تحديث</button><span class="muted">' + num(open) + ' طاولة مشغولة من ' + num(d.tables.length) + '</span></div>' +
+      (d.tables.length ? '<div class="floor">' + d.tables.map(function (t) {
+        var lines = orderOf(d, t.num), busy = lines.length > 0;
+        var printed = busy && lines.every(function (o) { return o.printed; });
+        return '<button class="tile' + (busy ? printed ? ' printed' : ' busy' : '') + '" data-t="' + t.num + '"><b>' + t.num + '</b><span>' + (esc(t.name) || '&nbsp;') + '</span>' +
+          (busy ? '<span>' + money(totalOf(lines)) + '</span><small>' + elapsed(lines[0].opened) + '</small>' : '<small>فارغة</small>') + '</button>';
+      }).join('') + '</div><div class="legend"><i class="k-free"></i>فارغة<i style="background:var(--orange)"></i>مشغولة<i style="background:var(--green)"></i>طُبع الشيك</div>'
+        : '<div class="empty">لا توجد طاولات بعد. يضيفها المدير من «إدارة الطاولات».</div>');
+    $('#reload').onclick = function () { go('pos'); };
+    $$('.tile').forEach(function (b) { b.onclick = function () { POS.table = Number(b.dataset.t); POS.split = false; go('pos'); }; });
+  }
+
+  /** ينفذ عملية على الخادم ثم يعيد رسم الطاولة، ويمنع الضغط المزدوج */
+  function posDo(name, args, after) {
+    if (view.classList.contains('busy')) return;
+    view.classList.add('busy');
+    var mine = seq;
+    call(name, args).then(function (r) {
+      view.classList.remove('busy');
+      if (after) after(r);
+      if (mine === seq) return R.pos();
+    }, function () { view.classList.remove('busy'); if (mine === seq) R.pos(); });
+  }
+
+  function tableView(d) {
+    var table = d.tables.filter(function (t) { return t.num === POS.table; })[0];
+    var lines = orderOf(d, table.num), total = totalOf(lines);
+    var cats = [];
+    d.menu.forEach(function (i) { if (cats.indexOf(i.category) < 0) cats.push(i.category); });
+    if (cats.indexOf(POS.cat) < 0) POS.cat = cats[0];
+    var note = $('#note') ? $('#note').value : '';
+
+    var order = !lines.length ? '<div class="empty">لا توجد أصناف. اختر من القائمة.</div>' : lines.map(function (o) {
+      return '<div class="ol" data-id="' + o.id + '"><div><b>' + esc(o.item) + '</b>' + (o.note ? '<small>' + esc(o.note) + '</small>' : '') + '<small>' + num(o.price) + ' × ' + o.qty + ' = ' + num(o.price * o.qty) + '</small></div>' +
+        (POS.split ? '<label class="pick">للشيك المنفصل<input type="number" class="part" min="0" max="' + o.qty + '" step="1" value="0"></label>'
+          : '<div class="qty"><button data-d="-1">−</button><span>' + o.qty + '</span><button data-d="1">+</button></div>') + '</div>';
+    }).join('');
+
+    var actions = !lines.length ? '' : POS.split
+      ? '<div class="sum"><span>الشيك المنفصل</span><b id="parttotal">' + money(0) + '</b></div>' +
+        '<div class="bar"><button class="btn alt" data-act="printpart">طباعة الجزء</button><button class="btn" data-pay="cash">دفع نقدي</button><button class="btn" data-pay="card">دفع فيزا</button></div>' +
+        '<div class="bar even"><label>أو قسمة بالتساوي على<input type="number" id="people" min="2" max="30" value="2"></label><button class="btn alt" data-act="printeven">طباعة نصيب كل فرد</button></div>' +
+        '<button class="btn alt" data-act="nosplit">إلغاء التقسيم</button>'
+      : '<div class="bar"><button class="btn alt" data-act="print">طباعة الشيك</button><button class="btn alt" data-act="split">تقسيم الشيك</button></div>' +
+        '<div class="bar"><button class="btn" data-pay="cash">دفع نقدي</button><button class="btn" data-pay="card">دفع فيزا</button></div>' +
+        '<div class="bar"><label>نقل أو دمج إلى<select id="to">' + d.tables.filter(function (t) { return t.num !== table.num; }).map(function (t) {
+          return '<option value="' + t.num + '">' + tableTitle(t.num, t.name) + (orderOf(d, t.num).length ? ' (مشغولة)' : '') + '</option>';
+        }).join('') + '</select></label><button class="btn alt" data-act="move">نقل</button></div>';
+
+    view.innerHTML = '<div class="bar"><button class="btn alt" data-act="back">→ الطاولات</button><h2 class="tname">' + tableTitle(table.num, table.name) + '</h2></div>' +
+      '<div class="posgrid">' +
+      card('القائمة', '<div class="bar"><label>بحث<input id="q"></label><label>ملاحظة للصنف التالي<input id="note" maxlength="80" placeholder="مثال: سكر زيادة"></label></div>' +
+        '<div class="chips">' + cats.map(function (c) { return '<button data-cat="' + esc(c) + '"' + (c === POS.cat ? ' class="on"' : '') + '>' + esc(c) + '</button>'; }).join('') + '</div>' +
+        '<div class="menu">' + d.menu.map(function (i) {
+          return '<button data-item="' + esc(i.name) + '" data-c="' + esc(i.category) + '"' + (i.category !== POS.cat ? ' hidden' : '') + '><b>' + esc(i.name) + '</b><span>' + num(i.price) + '</span></button>';
+        }).join('') + '</div>') +
+      '<div class="card" id="order"><h2>الطلب</h2>' + order + (lines.length ? '<div class="sum"><span>الإجمالي</span><b>' + money(total) + '</b></div>' : '') + actions + '</div></div>' +
+      (lines.length ? '<button class="gototal" data-act="scroll">عرض الطلب — ' + money(total) + '</button>' : '');
+    $('#note').value = note;
+
+    function filter() {
+      var q = normHead($('#q').value);
+      $$('.menu button').forEach(function (b) { b.hidden = q ? normHead(b.dataset.item).indexOf(q) < 0 : b.dataset.c !== POS.cat; });
+    }
+    $('#q').oninput = filter;
+    $$('.chips button').forEach(function (b) {
+      b.onclick = function () {
+        POS.cat = b.dataset.cat; $('#q').value = '';
+        $$('.chips button').forEach(function (x) { x.classList.toggle('on', x === b); });
+        filter();
+      };
+    });
+    $$('.menu button').forEach(function (b) {
+      b.onclick = function () {
+        var text = $('#note').value;
+        posDo('posAdd', { table: table.num, item: b.dataset.item, qty: 1, note: text }, function () { $('#note').value = ''; toast('أضيف: ' + b.dataset.item); });
+      };
+    });
+    $$('.qty button').forEach(function (b) {
+      b.onclick = function () {
+        var id = b.closest('.ol').dataset.id, line = lines.filter(function (o) { return o.id === id; })[0];
+        var qty = line.qty + Number(b.dataset.d);
+        if (qty < line.qty && line.printed && !confirm('تم طباعة الشيك. سيُسجل الحذف للمدير. متابعة؟')) return;
+        posDo('posQty', { id: id, qty: qty });
+      };
+    });
+
+    function parts() {
+      return $$('.ol').map(function (row) {
+        var id = row.dataset.id, line = lines.filter(function (o) { return o.id === id; })[0];
+        var qty = Math.max(0, Math.min(line.qty, Math.floor(Number($('.part', row).value) || 0)));
+        return { id: id, qty: qty, item: line.item, price: line.price };
+      }).filter(function (p) { return p.qty > 0; });
+    }
+    $$('.part').forEach(function (i) { i.oninput = function () { $('#parttotal').innerHTML = money(totalOf(parts())); }; });
+
+    function slip(list) {
+      var now = new Date();
+      return { table: table.num, tname: table.name, date: d.date, time: ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2), lines: list, total: totalOf(list) };
+    }
+    var acts = {
+      back: function () { POS.table = null; go('pos'); },
+      scroll: function () { $('#order').scrollIntoView({ behavior: 'smooth' }); },
+      split: function () { POS.split = true; R.pos(); },
+      nosplit: function () { POS.split = false; R.pos(); },
+      print: function () { posDo('posPrint', { table: table.num }, function () { printReceipt([slip(lines)]); }); },
+      printpart: function () {
+        var p = parts();
+        if (!p.length) return toast('حدد كميات الشيك المنفصل', true);
+        printReceipt([slip(p)]);
+      },
+      printeven: function () {
+        var n = Math.floor(Number($('#people').value));
+        if (!(n >= 2 && n <= 30)) return toast('عدد الأفراد من 2 إلى 30', true);
+        var each = Math.floor(total / n * 100) / 100;
+        posDo('posPrint', { table: table.num }, function () {
+          var slips = [];
+          for (var i = 1; i <= n; i++) {
+            var s = slip(lines);
+            // فرق التقريب على آخر فرد
+            s.share = { i: i, n: n, amount: i < n ? each : Math.round((total - each * (n - 1)) * 100) / 100 };
+            slips.push(s);
+          }
+          printReceipt(slips);
+        });
+      },
+      move: function () {
+        var to = Number($('#to').value);
+        posDo('posMove', { from: table.num, to: to }, function () { POS.table = to; toast('تم النقل إلى طاولة ' + to); });
+      }
+    };
+    $$('[data-act]', view).forEach(function (b) { b.onclick = acts[b.dataset.act]; });
+    $$('[data-pay]', view).forEach(function (b) {
+      b.onclick = function () {
+        var p = POS.split ? parts() : null;
+        if (p && !p.length) return toast('حدد كميات الشيك المنفصل', true);
+        var due = p ? totalOf(p) : total, how = b.dataset.pay === 'cash' ? 'نقدي' : 'فيزا';
+        if (!confirm('تأكيد دفع ' + due + ' ' + BOOT.settings.currency + ' (' + how + ') — طاولة ' + table.num + '؟')) return;
+        posDo('posPay', { table: table.num, payment: b.dataset.pay, parts: p && p.map(function (x) { return { id: x.id, qty: x.qty }; }) }, function (bill) {
+          var all = due >= total;
+          if (all) { POS.table = null; POS.split = false; $('#title').textContent = 'الطاولات'; }
+          toast('تم الدفع — شيك رقم ' + bill.number);
+          if (confirm('تم الدفع. طباعة الشيك رقم ' + bill.number + '؟')) printReceipt([bill]);
+        });
+      };
+    });
+  }
+
+  R.shift = function () {
+    var date = '';
+    function load() {
+      return call('shift', { date: date }).then(function (d) {
+        view.innerHTML = '<div class="bar"><label>اليوم<input type="date" id="day" value="' + d.date + '"></label></div>' +
+          '<div class="kpis">' + kpi('عدد الشيكات', num(d.bills.length), '') + kpi('إجمالي المحصل', money(d.total), '') + kpi('نقدي', money(d.cash), '') + kpi('فيزا', money(d.card), '') + kpi('طلبات لم تُدفع بعد', money(d.open), 'الآن') + '</div>' +
+          card('الشيكات', table([
+            ['رقم الشيك', function (b) { return b.number; }],
+            ['الوقت', function (b) { return '<bdi>' + b.time + '</bdi>'; }],
+            ['الطاولة', function (b) { return tableTitle(b.table, b.tname); }],
+            ['الأصناف', function (b) { return b.lines.map(function (l) { return esc(l.item) + ' × ' + l.qty; }).join('، '); }],
+            ['الإجمالي', function (b) { return money(b.total); }],
+            ['الدفع', function (b) { return b.payment; }],
+            ['', function (b) { return '<button class="btn alt" data-print="' + b.number + '">طباعة</button>'; }]
+          ], d.bills, 'لا توجد شيكات في هذا اليوم')) +
+          card('المحذوفات من الطلبات', table([
+            ['الوقت', function (v) { return '<bdi>' + v.time + '</bdi>'; }],
+            ['الطاولة', function (v) { return v.table; }],
+            ['الصنف', function (v) { return esc(v.item); }],
+            ['الكمية', function (v) { return num(v.qty); }],
+            ['القيمة', function (v) { return money(v.amount); }],
+            ['متى', function (v) { return v.printed === 'بعد الطباعة' ? tag([v.printed, 'bad']) : v.printed; }],
+            ['المستخدم', function (v) { return esc(v.role); }]
+          ], d.voids, 'لا يوجد حذف'));
+        $('#day').onchange = function () { date = this.value; load(); };
+        $$('[data-print]', view).forEach(function (b) {
+          b.onclick = function () { printReceipt(d.bills.filter(function (x) { return x.number === Number(b.dataset.print); })); };
+        });
+      });
+    }
+    return load();
+  };
+
+  R.floor = function () {
+    return call('floor').then(function (rows) {
+      var next = rows.reduce(function (m, t) { return Math.max(m, t.num); }, 0) + 1;
+      view.innerHTML = card('إضافة طاولة', '<form id="addt" class="bar"><label>رقم الطاولة<input type="number" name="num" min="1" max="999" value="' + next + '" required></label>' +
+        '<label>الاسم (اختياري، للزبائن الدائمين)<input name="tname" maxlength="40"></label><button class="btn save">إضافة</button></form>') +
+        card('الطاولات', table([
+          ['رقم', function (t) { return '<b>' + t.num + '</b>'; }],
+          ['الاسم', function (t) { return '<input data-name="' + t.num + '" maxlength="40" value="' + esc(t.name) + '">'; }],
+          ['الحالة', function (t) { return t.busy ? tag(['عليها طلب', 'warn']) : tag(['فارغة', 'good']); }],
+          ['', function (t) { return '<button class="btn alt" data-ren="' + t.num + '">حفظ الاسم</button> <button class="btn alt" data-rm="' + t.num + '"' + (t.busy ? ' disabled' : '') + '>حذف</button>'; }]
+        ], rows, 'لا توجد طاولات'));
+      var save = function (action, n, name, msg) {
+        return call('saveFloor', { action: action, num: n, name: name }).then(function () { toast(msg); go('floor'); }, function () {});
+      };
+      $('#addt').onsubmit = function (e) {
+        e.preventDefault();
+        save('add', $('[name=num]', this).value, $('[name=tname]', this).value, 'تمت إضافة الطاولة');
+      };
+      $$('[data-ren]', view).forEach(function (b) { b.onclick = function () { save('rename', b.dataset.ren, $('[data-name="' + b.dataset.ren + '"]', view).value, 'تم حفظ الاسم'); }; });
+      $$('[data-rm]', view).forEach(function (b) { b.onclick = function () { if (confirm('حذف طاولة ' + b.dataset.rm + '؟')) save('remove', b.dataset.rm, '', 'تم الحذف'); }; });
+    });
+  };
+
   /* ---------- الدخول ---------- */
   function showLogin() {
     seq++; TOKEN = null; BOOT = null;
@@ -926,14 +1170,15 @@
         box.innerHTML = head + '<h2>إعداد أول مرة</h2><form id="first"><label class="field">كلمة مرور المدير<input type="password" name="manager" minlength="8" required autocomplete="new-password"></label>' +
           '<label class="field">كلمة مرور المسؤول الإداري<input type="password" name="admin" minlength="8" required autocomplete="new-password"></label>' +
           '<label class="field">كلمة مرور موظفي الجرد<input type="password" name="staff" minlength="8" required autocomplete="new-password"></label>' +
+          '<label class="field">كلمة مرور الكاشير<input type="password" name="cashier" minlength="8" required autocomplete="new-password"></label>' +
           '<button class="btn">حفظ</button></form><p class="muted">٨ خانات على الأقل. البيانات تُحفظ في هذا المتصفح فقط.</p>';
         $('#first').onsubmit = function (e) {
           e.preventDefault();
-          call('firstSetup', { manager: this.elements.manager.value, admin: this.elements.admin.value, staff: this.elements.staff.value }).then(showLogin);
+          call('firstSetup', { manager: this.elements.manager.value, admin: this.elements.admin.value, staff: this.elements.staff.value, cashier: this.elements.cashier.value }).then(showLogin);
         };
         return;
       }
-      box.innerHTML = head + '<form id="login"><label class="field">المستخدم<select name="role"><option value="manager">المدير</option><option value="admin">المسؤول الإداري</option><option value="staff">موظف الجرد</option></select></label>' +
+      box.innerHTML = head + '<form id="login"><label class="field">المستخدم<select name="role"><option value="manager">المدير</option><option value="admin">المسؤول الإداري</option><option value="staff">موظف الجرد</option><option value="cashier">الكاشير</option></select></label>' +
         '<label class="field">كلمة المرور<input type="password" name="password" required autocomplete="current-password"></label><button class="btn">دخول</button></form>';
       $('#login').onsubmit = function (e) {
         e.preventDefault();
@@ -954,6 +1199,8 @@
   }
   function go(p) {
     seq++;
+    view.classList.remove('busy');
+    document.body.classList.remove('printing');
     menu(false);
     window.scrollTo(0, 0);
     $$('#nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.p === p); });
@@ -965,7 +1212,7 @@
     return call('bootstrap').then(function (b) {
       BOOT = b;
       $('#asof').innerHTML = b.asOf ? 'آخر بيانات: <bdi>' + b.asOf + '</bdi>' : '';
-      var demo = b.role !== 'staff' ? 'أنت تشاهد بيانات تجريبية. امسحها من «الإعدادات» قبل إدخال بياناتك.' : 'النظام يعرض بيانات تجريبية، لا يمكن تسجيل الجرد الآن.';
+      var demo = b.role !== 'staff' && b.role !== 'cashier' ? 'أنت تشاهد بيانات تجريبية. امسحها من «الإعدادات» قبل إدخال بياناتك.' : 'النظام يعرض بيانات تجريبية، لا يمكن التسجيل الآن.';
       $('#banner').innerHTML = (b.settings.demo ? '<div class="notice">' + demo + '</div>' : '') +
         (b.suggestions ? '<div class="notice">اقتراحات تعديل أسعار البيع بانتظارك: ' + num(b.suggestions) + ' <button class="btn alt" id="seesug">عرض</button></div>' : '');
       if (b.suggestions) $('#seesug').onclick = function () { go('suggest'); };
@@ -979,7 +1226,8 @@
       $$('#nav button[data-p]').forEach(function (b) { b.onclick = function () { if (BOOT) go(b.dataset.p); }; });
       $('#out').onclick = function () { view.innerHTML = ''; showLogin(); };
       document.body.classList.remove('locked');
-      return go(pages[0][0]);
+      POS.table = null;
+      return go(BOOT.role === 'manager' ? 'dashboard' : pages[0][0]);
     });
   }
 
