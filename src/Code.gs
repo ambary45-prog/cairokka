@@ -79,7 +79,7 @@ function sheet_(key) {
     sh = ss.insertSheet(def.sheet);
     sh.setRightToLeft(true);
     sh.getRange(1, 1, 1, def.cols.length).setValues([def.cols.map(function (c) { return c[1]; })])
-      .setFontWeight('bold').setBackground('#4a2818').setFontColor('#ffffff');
+      .setFontWeight('bold').setBackground('#142a1e').setFontColor('#ffffff');
     sh.setFrozenRows(1);
     def.cols.forEach(function (c, i) {
       // النصوص والتواريخ تُحفظ كنص حتى لا يغيرها الشيت
@@ -578,7 +578,7 @@ function sendDailyReport(date) {
   if (!d.date) throw new Error('لا توجد مبيعات');
   var esc = function (v) { return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;'); };
   var low = stock_(M).filter(function (x) { return x.status === 'out' || x.status === 'low'; });
-  var html = '<div dir="rtl" style="font-family:Tahoma;color:#4a2818">' +
+  var html = '<div dir="rtl" style="font-family:Tahoma;color:#142a1e">' +
     '<h2>تقرير مبيعات ' + d.date + '</h2>' +
     '<p>المبيعات: <b>' + d.totals.amount + ' ' + esc(s.currency) + '</b><br>تكلفة الخامات: ' + d.totals.cost +
     '<br>مجمل الربح: <b>' + d.totals.profit + '</b></p>' +
