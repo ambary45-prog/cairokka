@@ -68,7 +68,7 @@ function posAdd_(a) {
   if (same) same.qty += qty;
   else {
     var open = orders.filter(function (o) { return o.table === table; })[0];
-    orders.push({ id: 'L' + Utilities.getUuid().slice(0, 12), table: table, item: item.name, qty: qty, price: item.price, note: note, opened: open ? open.opened : now_().time, printed: 0 });
+    orders.push({ id: 'L' + Utilities.getUuid().slice(0, 12), table: table, item: item.name, qty: qty, price: item.price, note: note, opened: open ? open.opened : now_().time, printed: 0, sent: 0 });
   }
   writeTable_('orders', orders);
   return true;
@@ -89,6 +89,7 @@ function posQty_(a, role) {
   }
   if (qty > line.qty) line.printed = 0;
   line.qty = qty;
+  line.sent = Math.min(Number(line.sent) || 0, qty);
   writeTable_('orders', orders.filter(function (o) { return o.qty > 0; }));
   return true;
 }
@@ -98,6 +99,31 @@ function posPrint_(a) {
   orders.forEach(function (o) { if (o.table === table) o.printed = 1; });
   writeTable_('orders', orders);
   return true;
+}
+
+/** رقم طلب الباريستا يبدأ من 1 كل يوم */
+function ticket_(table, lines, again) {
+  var at = now_(), props = PropertiesService.getScriptProperties(), number = 0;
+  if (!again) {
+    var last = String(props.getProperty('TICKET') || '').split('|');
+    number = (last[0] === at.date ? Number(last[1]) : 0) + 1;
+    props.setProperty('TICKET', at.date + '|' + number);
+  }
+  return { number: number, again: !!again, table: table.num, tname: table.name, date: at.date, time: at.time, lines: lines };
+}
+
+/** طلب الباريستا: الأصناف الجديدة فقط، أو كل الطلب عند إعادة الطباعة (all) */
+function posTicket_(a) {
+  var table = tableByNum_(a.table), orders = readTable_('orders'), lines = [];
+  orders.forEach(function (o) {
+    if (o.table !== table.num) return;
+    var qty = a.all ? o.qty : o.qty - (Number(o.sent) || 0);
+    if (qty > 0) lines.push({ item: o.item, qty: qty, note: o.note });
+    o.sent = o.qty;
+  });
+  if (!lines.length) throw new Error('لا توجد أصناف جديدة للباريستا');
+  writeTable_('orders', orders);
+  return ticket_(table, lines, a.all);
 }
 
 function posMove_(a) {
@@ -127,11 +153,15 @@ function posPay_(a) {
     });
   }
   var at = now_(), props = PropertiesService.getScriptProperties();
-  var number = Number(props.getProperty('BILL_NO') || 0) + 1, lines = [];
+  var number = Number(props.getProperty('BILL_NO') || 0) + 1, lines = [], unsent = [];
   mine.forEach(function (o) {
     var qty = want ? want[o.id] || 0 : o.qty;
     if (!qty) return;
     lines.push({ bill: number, date: at.date, time: at.time, table: table.num, tname: table.name, item: o.item, qty: qty, price: o.price, amount: r2_(qty * o.price), payment: payment });
+    // ما يُدفع قبل إرساله للباريستا يخرج معه طلب تحضير
+    var sent = Number(o.sent) || 0;
+    if (qty > sent) unsent.push({ item: o.item, qty: qty - sent, note: o.note });
+    o.sent = Math.max(0, sent - qty);
     o.qty -= qty;
   });
   if (!lines.length) throw new Error('لا توجد أصناف للدفع');
@@ -149,7 +179,9 @@ function posPay_(a) {
     else sales.push(index[key] = { date: l.date, item: l.item, qty: l.qty, amount: l.amount });
   });
   writeTable_('sales', sales);
-  return billsOf_(lines)[0];
+  var bill = billsOf_(lines)[0];
+  if (unsent.length) bill.ticket = ticket_(table, unsent);
+  return bill;
 }
 
 function billsOf_(rows) {

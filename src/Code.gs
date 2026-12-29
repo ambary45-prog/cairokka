@@ -12,7 +12,7 @@ var TABLES = {
   counts:    { sheet: 'الجرد',           cols: [['date', 'التاريخ', 'date'], ['material', 'الخامة', 'text'], ['qty', 'الكمية الفعلية بوحدة الاستهلاك', 'num']] },
   purchases: { sheet: 'المشتريات',       cols: [['date', 'التاريخ', 'date'], ['material', 'الخامة', 'text'], ['qty', 'الكمية بوحدة الشراء', 'num'], ['total', 'إجمالي القيمة', 'num'], ['supplier', 'المورد', 'text'], ['invoice', 'رقم الفاتورة', 'text']] },
   floor:     { sheet: 'الطاولات',        cols: [['num', 'رقم الطاولة', 'num'], ['name', 'الاسم', 'text']] },
-  orders:    { sheet: 'الطلبات المفتوحة', cols: [['id', 'المعرف', 'text'], ['table', 'الطاولة', 'num'], ['item', 'الصنف', 'text'], ['qty', 'الكمية', 'num'], ['price', 'السعر', 'num'], ['note', 'ملاحظة', 'text'], ['opened', 'وقت الفتح', 'text'], ['printed', 'طُبع', 'num']] },
+  orders:    { sheet: 'الطلبات المفتوحة', cols: [['id', 'المعرف', 'text'], ['table', 'الطاولة', 'num'], ['item', 'الصنف', 'text'], ['qty', 'الكمية', 'num'], ['price', 'السعر', 'num'], ['note', 'ملاحظة', 'text'], ['opened', 'وقت الفتح', 'text'], ['printed', 'طُبع', 'num'], ['sent', 'المرسل للباريستا', 'num']] },
   bills:     { sheet: 'الشيكات',         cols: [['bill', 'رقم الشيك', 'num'], ['date', 'التاريخ', 'date'], ['time', 'الوقت', 'text'], ['table', 'الطاولة', 'num'], ['tname', 'اسم الطاولة', 'text'], ['item', 'الصنف', 'text'], ['qty', 'الكمية', 'num'], ['price', 'السعر', 'num'], ['amount', 'القيمة', 'num'], ['payment', 'طريقة الدفع', 'text']] },
   voids:     { sheet: 'المحذوفات',       cols: [['date', 'التاريخ', 'date'], ['time', 'الوقت', 'text'], ['table', 'الطاولة', 'num'], ['item', 'الصنف', 'text'], ['qty', 'الكمية', 'num'], ['amount', 'القيمة', 'num'], ['printed', 'وقت الحذف', 'text'], ['role', 'المستخدم', 'text']] }
 };
@@ -79,7 +79,7 @@ function sheet_(key) {
     sh = ss.insertSheet(def.sheet);
     sh.setRightToLeft(true);
     sh.getRange(1, 1, 1, def.cols.length).setValues([def.cols.map(function (c) { return c[1]; })])
-      .setFontWeight('bold').setBackground('#142a1e').setFontColor('#ffffff');
+      .setFontWeight('bold').setBackground('#4a2818').setFontColor('#ffffff');
     sh.setFrozenRows(1);
     def.cols.forEach(function (c, i) {
       // النصوص والتواريخ تُحفظ كنص حتى لا يغيرها الشيت
@@ -220,6 +220,7 @@ var WRITES = {
   posAdd: function (a) { requireReal_(); return posAdd_(a); },
   posQty: function (a, role) { requireReal_(); return posQty_(a, role); },
   posPrint: function (a) { requireReal_(); return posPrint_(a); },
+  posTicket: function (a) { requireReal_(); return posTicket_(a); },
   posMove: function (a) { requireReal_(); return posMove_(a); },
   posPay: function (a) { requireReal_(); return posPay_(a); },
   addInvoice: function (a) {
@@ -354,7 +355,7 @@ var WRITES = {
 var ROLE_ALLOWED = {
   staff: ['bootstrap', 'saveCount'],
   admin: ['bootstrap', 'adminData', 'suggestions', 'addInvoice', 'saveMaterial', 'saveRecipe', 'importData', 'priceList', 'savePrice', 'floor', 'saveFloor'],
-  cashier: ['bootstrap', 'pos', 'shift', 'posAdd', 'posQty', 'posPrint', 'posMove', 'posPay']
+  cashier: ['bootstrap', 'pos', 'shift', 'posAdd', 'posQty', 'posPrint', 'posTicket', 'posMove', 'posPay']
 };
 var ADMIN_IMPORTS = ['recipes', 'materials', 'prices', 'purchases'];
 
@@ -577,7 +578,7 @@ function sendDailyReport(date) {
   if (!d.date) throw new Error('لا توجد مبيعات');
   var esc = function (v) { return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;'); };
   var low = stock_(M).filter(function (x) { return x.status === 'out' || x.status === 'low'; });
-  var html = '<div dir="rtl" style="font-family:Tahoma;color:#142a1e">' +
+  var html = '<div dir="rtl" style="font-family:Tahoma;color:#4a2818">' +
     '<h2>تقرير مبيعات ' + d.date + '</h2>' +
     '<p>المبيعات: <b>' + d.totals.amount + ' ' + esc(s.currency) + '</b><br>تكلفة الخامات: ' + d.totals.cost +
     '<br>مجمل الربح: <b>' + d.totals.profit + '</b></p>' +

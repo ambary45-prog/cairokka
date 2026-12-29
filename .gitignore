@@ -5,3 +5,4 @@
 cairokka-backup-*.json
 data/
 __pycache__/
+samples/
