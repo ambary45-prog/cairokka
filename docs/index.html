@@ -1047,6 +1047,7 @@ var TABLES = {
   floor:     { sheet: 'الطاولات',        cols: [['num', 'رقم الطاولة', 'num'], ['name', 'الاسم', 'text']] },
   orders:    { sheet: 'الطلبات المفتوحة', cols: [['id', 'المعرف', 'text'], ['table', 'الطاولة', 'num'], ['item', 'الصنف', 'text'], ['qty', 'الكمية', 'num'], ['price', 'السعر', 'num'], ['note', 'ملاحظة', 'text'], ['opened', 'وقت الفتح', 'text'], ['printed', 'طُبع', 'num'], ['sent', 'المرسل للباريستا', 'num']] },
   bills:     { sheet: 'الشيكات',         cols: [['bill', 'رقم الشيك', 'num'], ['date', 'التاريخ', 'date'], ['time', 'الوقت', 'text'], ['table', 'الطاولة', 'num'], ['tname', 'اسم الطاولة', 'text'], ['item', 'الصنف', 'text'], ['qty', 'الكمية', 'num'], ['price', 'السعر', 'num'], ['amount', 'القيمة', 'num'], ['payment', 'طريقة الدفع', 'text']] },
+  closes:    { sheet: 'تقفيل الخزنة',     cols: [['num', 'رقم التقفيل', 'num'], ['date', 'التاريخ', 'date'], ['time', 'الوقت', 'text'], ['lastBill', 'آخر شيك', 'num'], ['bills', 'عدد الشيكات', 'num'], ['cash', 'مبيعات نقدية', 'num'], ['card', 'مبيعات فيزا', 'num'], ['float', 'رصيد البداية', 'num'], ['expenses', 'مصروفات من الدرج', 'num'], ['expNote', 'بيان المصروفات', 'text'], ['expected', 'المتوقع في الدرج', 'num'], ['counted', 'المعدود', 'num'], ['diff', 'الفرق', 'num'], ['handed', 'المورد للخزنة', 'num'], ['left', 'المتبقي في الدرج', 'num'], ['note', 'ملاحظات', 'text']] },
   voids:     { sheet: 'المحذوفات',       cols: [['date', 'التاريخ', 'date'], ['time', 'الوقت', 'text'], ['table', 'الطاولة', 'num'], ['item', 'الصنف', 'text'], ['qty', 'الكمية', 'num'], ['amount', 'القيمة', 'num'], ['printed', 'وقت الحذف', 'text'], ['role', 'المستخدم', 'text']] }
 };
 
@@ -1180,6 +1181,7 @@ function model_() {
 var READS = {
   pos: function () { return posState_(); },
   shift: function (a, role) { return shift_(a, role); },
+  closing: function () { return closing_(); },
   floor: function () {
     var busy = {};
     readTable_('orders').forEach(function (o) { busy[o.table] = true; });
@@ -1256,6 +1258,7 @@ var WRITES = {
   posTicket: function (a) { requireReal_(); return posTicket_(a); },
   posMove: function (a) { requireReal_(); return posMove_(a); },
   posPay: function (a) { requireReal_(); return posPay_(a); },
+  closeShift: function (a) { requireReal_(); return closeShift_(a); },
   addInvoice: function (a) {
     requireReal_();
     var date = parseDate_(a.date), invoice = String(a.invoice || '').trim(), supplier = String(a.supplier || '').trim();
@@ -1836,6 +1839,51 @@ function shift_(a, role) {
   };
 }
 
+/* ---------- تقفيل الوردية والخزنة (المدير فقط: ليست ضمن صلاحيات أي مستخدم آخر) ---------- */
+
+/** ما تم منذ آخر تقفيل. أول تقفيل يشمل اليوم وأمس */
+function closing_() {
+  var day = now_().date;
+  var closes = readTable_('closes').sort(function (a, b) { return b.num - a.num; });
+  var last = closes[0] || null;
+  var bills = billsOf_(readTable_('bills').filter(function (b) { return last ? b.bill > last.lastBill : b.date >= addDays_(day, -1); }));
+  var sum = function (how) { return r2_(bills.reduce(function (t, b) { return t + (b.payment === how ? b.total : 0); }, 0)); };
+  var since = last ? last.date + ' ' + last.time : addDays_(day, -1);
+  var orders = readTable_('orders'), busy = {};
+  orders.forEach(function (o) { busy[o.table] = true; });
+  var removed = readTable_('voids').filter(function (v) { return (v.date + ' ' + v.time) >= since; });
+  return {
+    last: last, history: closes.slice(0, 30),
+    bills: bills.length, lastBill: bills.reduce(function (m, b) { return Math.max(m, b.number); }, last ? last.lastBill : 0),
+    cash: sum('نقدي'), card: sum('فيزا'),
+    openTables: Object.keys(busy).length, open: r2_(orders.reduce(function (t, o) { return t + o.qty * o.price; }, 0)),
+    removed: r2_(removed.reduce(function (t, v) { return t + v.amount; }, 0))
+  };
+}
+
+function closeShift_(a) {
+  var c = closing_();
+  if (parseNum_(a.lastBill) !== c.lastBill) throw new Error('تم دفع شيكات جديدة، راجع الأرقام ثم أعد التقفيل');
+  function amount(v, label) {
+    var n = parseNum_(v);
+    if (n == null || n < 0) throw new Error('أدخل ' + label);
+    return r2_(n);
+  }
+  var float = amount(a.float, 'رصيد البداية'), expenses = amount(a.expenses || 0, 'المصروفات');
+  var counted = amount(a.counted, 'المبلغ المعدود في الدرج'), handed = amount(a.handed || 0, 'المبلغ المورد للخزنة');
+  var expNote = String(a.expNote || '').trim().slice(0, 120), note = String(a.note || '').trim().slice(0, 200);
+  if (expenses > 0 && !expNote) throw new Error('اكتب بيان المصروفات');
+  if (handed > counted) throw new Error('المورد للخزنة أكبر من المبلغ المعدود');
+  var expected = r2_(float + c.cash - expenses), at = now_();
+  var row = {
+    num: (c.last ? c.last.num : 0) + 1, date: at.date, time: at.time, lastBill: c.lastBill, bills: c.bills, cash: c.cash, card: c.card,
+    float: float, expenses: expenses, expNote: expNote, expected: expected, counted: counted, diff: r2_(counted - expected),
+    handed: handed, left: r2_(counted - handed), note: note
+  };
+  writeTable_('closes', readTable_('closes').concat([row]));
+  return row;
+}
+
 /** بيانات تجريبية: 75 يوماً تنتهي أمس */
 function demoData_(today) {
   var seed = 7;
@@ -1932,7 +1980,7 @@ function demoData_(today) {
   var PAGE_READS = ['dashboard', 'daily', 'periods', 'classes', 'consumption', 'waste', 'stock', 'purchasing', 'table', 'adminData', 'suggestions', 'priceList', 'pos', 'shift', 'floor'];
 
   var PAGES = [
-    ['pos', 'الطاولات'], ['shift', 'الشيكات وتقفيل اليوم'], ['floor', 'إدارة الطاولات'], ['dashboard', 'لوحة المتابعة'], ['pricelist', 'قائمة الأسعار'], ['suggest', 'اقتراحات الأسعار'], ['invoice', 'فواتير الشراء'],
+    ['pos', 'الطاولات'], ['shift', 'الشيكات وتقفيل اليوم'], ['close', 'تقفيل الوردية والخزنة'], ['floor', 'إدارة الطاولات'], ['dashboard', 'لوحة المتابعة'], ['pricelist', 'قائمة الأسعار'], ['suggest', 'اقتراحات الأسعار'], ['invoice', 'فواتير الشراء'],
     ['matprice', 'أسعار الخامات'], ['recipe', 'إضافة وصفة'], ['import', 'استيراد البيانات'], ['daily', 'تقرير المبيعات اليومي'],
     ['periods', 'المبيعات والأرباح'], ['classes', 'تصنيف الأصناف'], ['consumption', 'استهلاك الخامات'],
     ['stock', 'المخزون والتنبيهات'], ['count', 'الجرد'], ['waste', 'الهالك'],
@@ -2875,10 +2923,19 @@ function demoData_(today) {
       }).join('') + '</tbody></table></div>';
   }
 
+  function closeHtml(c) {
+    function row(label, v) { return meta(label, money(v)); }
+    return '<div class="slip"><h3>كايروكا</h3><p>تقرير تقفيل الوردية رقم ' + c.num + '<br><bdi>' + c.date + ' ' + c.time + '</bdi></p>' +
+      meta('عدد الشيكات', num(c.bills)) + row('مبيعات فيزا', c.card) + row('رصيد البداية', c.float) + row('مبيعات نقدية', c.cash) +
+      row('مصروفات' + (c.expNote ? ' (' + esc(c.expNote) + ')' : ''), c.expenses) + row('المتوقع في الدرج', c.expected) + row('المعدود', c.counted) +
+      '<div class="total"><span>الفرق</span><span>' + money(c.diff) + '</span></div>' + row('المورد للخزنة', c.handed) + row('المتبقي في الدرج', c.left) +
+      (c.note ? '<p>' + esc(c.note) + '</p>' : '') + '<p>توقيع المدير: ............</p></div>';
+  }
+
   /** يطبع الشيك فقط: بقية الصفحة تُخفى أثناء الطباعة */
   function printReceipt(slips) {
     var box = $('#receipt');
-    box.innerHTML = slips.map(function (s) { return s.ticket ? ticketHtml(s.ticket) : receiptHtml(s); }).join('');
+    box.innerHTML = slips.map(function (s) { return s.ticket ? ticketHtml(s.ticket) : s.close ? closeHtml(s.close) : receiptHtml(s); }).join('');
     if (!$('#slippage')) { var st = document.createElement('style'); st.id = 'slippage'; st.textContent = '@page { margin: 0; }'; document.head.appendChild(st); }
     document.body.classList.add('printing');
     window.print();
@@ -3084,6 +3141,59 @@ function demoData_(today) {
       });
     }
     return load();
+  };
+
+  R.close = function () {
+    return call('closing').then(function (d) {
+      var field = function (name, label, attrs) { return '<label>' + label + '<input name="' + name + '" ' + attrs + '></label>'; };
+      var money0 = 'type="number" min="0" step="0.01" inputmode="decimal"';
+      view.innerHTML = (d.openTables ? '<div class="notice">' + num(d.openTables) + ' طاولة لم تُدفع بعد (' + money(d.open) + '). لن تدخل في هذا التقفيل.</div>' : '') +
+        '<div class="kpis">' + kpi('شيكات منذ آخر تقفيل', num(d.bills), d.last ? '<bdi>' + d.last.date + ' ' + d.last.time + '</bdi>' : 'اليوم وأمس') +
+        kpi('مبيعات نقدية', money(d.cash), '') + kpi('مبيعات فيزا', money(d.card), '') + kpi('محذوفات من الطلبات', money(d.removed), '') + '</div>' +
+        card('تقفيل الوردية', '<form id="closef"><div class="bar">' +
+          field('float', 'رصيد بداية الدرج', money0 + ' required value="' + (d.last ? d.last.left : 0) + '"') +
+          field('expenses', 'مصروفات من الدرج', money0 + ' value="0"') + field('expNote', 'بيان المصروفات', 'maxlength="120"') + '</div><div class="bar">' +
+          field('counted', 'المبلغ المعدود في الدرج', money0 + ' required') + field('handed', 'المورد للخزنة', money0 + ' value="0"') +
+          field('note', 'ملاحظات', 'maxlength="200"') + '</div><div class="sum"><span>المتوقع في الدرج</span><b id="expected"></b></div>' +
+          '<div class="sum"><span>الفرق (العجز بالسالب)</span><b id="diff">—</b></div><div class="sum"><span>المتبقي في الدرج</span><b id="left">—</b></div>' +
+          '<button class="btn save">تقفيل الوردية</button></form>') +
+        card('التقفيلات السابقة', table([
+          ['رقم', function (c) { return c.num; }],
+          ['التاريخ', function (c) { return '<bdi>' + c.date + ' ' + c.time + '</bdi>'; }],
+          ['نقدي', function (c) { return money(c.cash); }],
+          ['فيزا', function (c) { return money(c.card); }],
+          ['الفرق', function (c) { return c.diff < 0 ? tag([money(c.diff), 'bad']) : money(c.diff); }],
+          ['المورد للخزنة', function (c) { return money(c.handed); }],
+          ['', function (c) { return '<button class="btn alt" data-print="' + c.num + '">طباعة</button>'; }]
+        ], d.history, 'لا توجد تقفيلات بعد'));
+
+      var f = $('#closef');
+      function val(n) { return Number(f.elements[n].value) || 0; }
+      function r2(v) { return Math.round(v * 100) / 100; }
+      function calc() {
+        var expected = r2(val('float') + d.cash - val('expenses')), counted = f.elements.counted.value !== '';
+        $('#expected').innerHTML = money(expected);
+        $('#diff').innerHTML = counted ? money(r2(val('counted') - expected)) : '—';
+        $('#left').innerHTML = counted ? money(r2(val('counted') - val('handed'))) : '—';
+      }
+      f.oninput = calc;
+      calc();
+      f.onsubmit = function (e) {
+        e.preventDefault();
+        if (!confirm('تأكيد تقفيل الوردية؟ لا يمكن تعديله بعد الحفظ.')) return;
+        var b = $('.save', f), args = { lastBill: d.lastBill };
+        ['float', 'expenses', 'expNote', 'counted', 'handed', 'note'].forEach(function (n) { args[n] = f.elements[n].value; });
+        b.disabled = true;
+        call('closeShift', args).then(function (row) {
+          toast('تم التقفيل رقم ' + row.num);
+          if (confirm('تم التقفيل. طباعة التقرير؟')) printReceipt([{ close: row }]);
+          go('close');
+        }, function () { b.disabled = false; });
+      };
+      $$('[data-print]', view).forEach(function (b) {
+        b.onclick = function () { printReceipt([{ close: d.history.filter(function (c) { return c.num === Number(b.dataset.print); })[0] }]); };
+      });
+    });
   };
 
   R.floor = function () {

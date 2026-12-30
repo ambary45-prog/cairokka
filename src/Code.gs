@@ -14,6 +14,7 @@ var TABLES = {
   floor:     { sheet: 'الطاولات',        cols: [['num', 'رقم الطاولة', 'num'], ['name', 'الاسم', 'text']] },
   orders:    { sheet: 'الطلبات المفتوحة', cols: [['id', 'المعرف', 'text'], ['table', 'الطاولة', 'num'], ['item', 'الصنف', 'text'], ['qty', 'الكمية', 'num'], ['price', 'السعر', 'num'], ['note', 'ملاحظة', 'text'], ['opened', 'وقت الفتح', 'text'], ['printed', 'طُبع', 'num'], ['sent', 'المرسل للباريستا', 'num']] },
   bills:     { sheet: 'الشيكات',         cols: [['bill', 'رقم الشيك', 'num'], ['date', 'التاريخ', 'date'], ['time', 'الوقت', 'text'], ['table', 'الطاولة', 'num'], ['tname', 'اسم الطاولة', 'text'], ['item', 'الصنف', 'text'], ['qty', 'الكمية', 'num'], ['price', 'السعر', 'num'], ['amount', 'القيمة', 'num'], ['payment', 'طريقة الدفع', 'text']] },
+  closes:    { sheet: 'تقفيل الخزنة',     cols: [['num', 'رقم التقفيل', 'num'], ['date', 'التاريخ', 'date'], ['time', 'الوقت', 'text'], ['lastBill', 'آخر شيك', 'num'], ['bills', 'عدد الشيكات', 'num'], ['cash', 'مبيعات نقدية', 'num'], ['card', 'مبيعات فيزا', 'num'], ['float', 'رصيد البداية', 'num'], ['expenses', 'مصروفات من الدرج', 'num'], ['expNote', 'بيان المصروفات', 'text'], ['expected', 'المتوقع في الدرج', 'num'], ['counted', 'المعدود', 'num'], ['diff', 'الفرق', 'num'], ['handed', 'المورد للخزنة', 'num'], ['left', 'المتبقي في الدرج', 'num'], ['note', 'ملاحظات', 'text']] },
   voids:     { sheet: 'المحذوفات',       cols: [['date', 'التاريخ', 'date'], ['time', 'الوقت', 'text'], ['table', 'الطاولة', 'num'], ['item', 'الصنف', 'text'], ['qty', 'الكمية', 'num'], ['amount', 'القيمة', 'num'], ['printed', 'وقت الحذف', 'text'], ['role', 'المستخدم', 'text']] }
 };
 
@@ -147,6 +148,7 @@ function model_() {
 var READS = {
   pos: function () { return posState_(); },
   shift: function (a, role) { return shift_(a, role); },
+  closing: function () { return closing_(); },
   floor: function () {
     var busy = {};
     readTable_('orders').forEach(function (o) { busy[o.table] = true; });
@@ -223,6 +225,7 @@ var WRITES = {
   posTicket: function (a) { requireReal_(); return posTicket_(a); },
   posMove: function (a) { requireReal_(); return posMove_(a); },
   posPay: function (a) { requireReal_(); return posPay_(a); },
+  closeShift: function (a) { requireReal_(); return closeShift_(a); },
   addInvoice: function (a) {
     requireReal_();
     var date = parseDate_(a.date), invoice = String(a.invoice || '').trim(), supplier = String(a.supplier || '').trim();

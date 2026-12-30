@@ -20,7 +20,7 @@ The hashes are public in the repository, so use long passwords that you use nowh
 
 ## Cashier and tables
 
-The **cashier** sees a numbered table map: open a table, add items from the price list, print the cheque, split it by items or equally, move or merge tables, and take cash or card. The **manager** and **admin** add, rename and remove tables (names are handy for regular customers). Printing is laid out for 80 mm paper: a barista ticket (new items only, no prices) and the customer receipt.
+The **cashier** sees a numbered table map: open a table, add items from the price list, print the cheque, split it by items or equally, move or merge tables, and take cash or card. The **manager** alone closes the shift and the cash drawer (expected against counted cash, the amount handed to the safe, a printed report). The **manager** and **admin** add, rename and remove tables (names are handy for regular customers). Printing is laid out for 80 mm paper: a barista ticket (new items only, no prices) and the customer receipt.
 
 Paid cheques are added to sales automatically, so do not also import the till report for the same days: the import replaces those dates. Items removed from an order are logged for the manager. Cheque details are kept for 60 days; their totals stay in sales.
 

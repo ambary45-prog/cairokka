@@ -6,7 +6,7 @@
   var PAGE_READS = ['dashboard', 'daily', 'periods', 'classes', 'consumption', 'waste', 'stock', 'purchasing', 'table', 'adminData', 'suggestions', 'priceList', 'pos', 'shift', 'floor'];
 
   var PAGES = [
-    ['pos', 'الطاولات'], ['shift', 'الشيكات وتقفيل اليوم'], ['floor', 'إدارة الطاولات'], ['dashboard', 'لوحة المتابعة'], ['pricelist', 'قائمة الأسعار'], ['suggest', 'اقتراحات الأسعار'], ['invoice', 'فواتير الشراء'],
+    ['pos', 'الطاولات'], ['shift', 'الشيكات وتقفيل اليوم'], ['close', 'تقفيل الوردية والخزنة'], ['floor', 'إدارة الطاولات'], ['dashboard', 'لوحة المتابعة'], ['pricelist', 'قائمة الأسعار'], ['suggest', 'اقتراحات الأسعار'], ['invoice', 'فواتير الشراء'],
     ['matprice', 'أسعار الخامات'], ['recipe', 'إضافة وصفة'], ['import', 'استيراد البيانات'], ['daily', 'تقرير المبيعات اليومي'],
     ['periods', 'المبيعات والأرباح'], ['classes', 'تصنيف الأصناف'], ['consumption', 'استهلاك الخامات'],
     ['stock', 'المخزون والتنبيهات'], ['count', 'الجرد'], ['waste', 'الهالك'],
@@ -949,10 +949,19 @@
       }).join('') + '</tbody></table></div>';
   }
 
+  function closeHtml(c) {
+    function row(label, v) { return meta(label, money(v)); }
+    return '<div class="slip"><h3>كايروكا</h3><p>تقرير تقفيل الوردية رقم ' + c.num + '<br><bdi>' + c.date + ' ' + c.time + '</bdi></p>' +
+      meta('عدد الشيكات', num(c.bills)) + row('مبيعات فيزا', c.card) + row('رصيد البداية', c.float) + row('مبيعات نقدية', c.cash) +
+      row('مصروفات' + (c.expNote ? ' (' + esc(c.expNote) + ')' : ''), c.expenses) + row('المتوقع في الدرج', c.expected) + row('المعدود', c.counted) +
+      '<div class="total"><span>الفرق</span><span>' + money(c.diff) + '</span></div>' + row('المورد للخزنة', c.handed) + row('المتبقي في الدرج', c.left) +
+      (c.note ? '<p>' + esc(c.note) + '</p>' : '') + '<p>توقيع المدير: ............</p></div>';
+  }
+
   /** يطبع الشيك فقط: بقية الصفحة تُخفى أثناء الطباعة */
   function printReceipt(slips) {
     var box = $('#receipt');
-    box.innerHTML = slips.map(function (s) { return s.ticket ? ticketHtml(s.ticket) : receiptHtml(s); }).join('');
+    box.innerHTML = slips.map(function (s) { return s.ticket ? ticketHtml(s.ticket) : s.close ? closeHtml(s.close) : receiptHtml(s); }).join('');
     if (!$('#slippage')) { var st = document.createElement('style'); st.id = 'slippage'; st.textContent = '@page { margin: 0; }'; document.head.appendChild(st); }
     document.body.classList.add('printing');
     window.print();
@@ -1158,6 +1167,59 @@
       });
     }
     return load();
+  };
+
+  R.close = function () {
+    return call('closing').then(function (d) {
+      var field = function (name, label, attrs) { return '<label>' + label + '<input name="' + name + '" ' + attrs + '></label>'; };
+      var money0 = 'type="number" min="0" step="0.01" inputmode="decimal"';
+      view.innerHTML = (d.openTables ? '<div class="notice">' + num(d.openTables) + ' طاولة لم تُدفع بعد (' + money(d.open) + '). لن تدخل في هذا التقفيل.</div>' : '') +
+        '<div class="kpis">' + kpi('شيكات منذ آخر تقفيل', num(d.bills), d.last ? '<bdi>' + d.last.date + ' ' + d.last.time + '</bdi>' : 'اليوم وأمس') +
+        kpi('مبيعات نقدية', money(d.cash), '') + kpi('مبيعات فيزا', money(d.card), '') + kpi('محذوفات من الطلبات', money(d.removed), '') + '</div>' +
+        card('تقفيل الوردية', '<form id="closef"><div class="bar">' +
+          field('float', 'رصيد بداية الدرج', money0 + ' required value="' + (d.last ? d.last.left : 0) + '"') +
+          field('expenses', 'مصروفات من الدرج', money0 + ' value="0"') + field('expNote', 'بيان المصروفات', 'maxlength="120"') + '</div><div class="bar">' +
+          field('counted', 'المبلغ المعدود في الدرج', money0 + ' required') + field('handed', 'المورد للخزنة', money0 + ' value="0"') +
+          field('note', 'ملاحظات', 'maxlength="200"') + '</div><div class="sum"><span>المتوقع في الدرج</span><b id="expected"></b></div>' +
+          '<div class="sum"><span>الفرق (العجز بالسالب)</span><b id="diff">—</b></div><div class="sum"><span>المتبقي في الدرج</span><b id="left">—</b></div>' +
+          '<button class="btn save">تقفيل الوردية</button></form>') +
+        card('التقفيلات السابقة', table([
+          ['رقم', function (c) { return c.num; }],
+          ['التاريخ', function (c) { return '<bdi>' + c.date + ' ' + c.time + '</bdi>'; }],
+          ['نقدي', function (c) { return money(c.cash); }],
+          ['فيزا', function (c) { return money(c.card); }],
+          ['الفرق', function (c) { return c.diff < 0 ? tag([money(c.diff), 'bad']) : money(c.diff); }],
+          ['المورد للخزنة', function (c) { return money(c.handed); }],
+          ['', function (c) { return '<button class="btn alt" data-print="' + c.num + '">طباعة</button>'; }]
+        ], d.history, 'لا توجد تقفيلات بعد'));
+
+      var f = $('#closef');
+      function val(n) { return Number(f.elements[n].value) || 0; }
+      function r2(v) { return Math.round(v * 100) / 100; }
+      function calc() {
+        var expected = r2(val('float') + d.cash - val('expenses')), counted = f.elements.counted.value !== '';
+        $('#expected').innerHTML = money(expected);
+        $('#diff').innerHTML = counted ? money(r2(val('counted') - expected)) : '—';
+        $('#left').innerHTML = counted ? money(r2(val('counted') - val('handed'))) : '—';
+      }
+      f.oninput = calc;
+      calc();
+      f.onsubmit = function (e) {
+        e.preventDefault();
+        if (!confirm('تأكيد تقفيل الوردية؟ لا يمكن تعديله بعد الحفظ.')) return;
+        var b = $('.save', f), args = { lastBill: d.lastBill };
+        ['float', 'expenses', 'expNote', 'counted', 'handed', 'note'].forEach(function (n) { args[n] = f.elements[n].value; });
+        b.disabled = true;
+        call('closeShift', args).then(function (row) {
+          toast('تم التقفيل رقم ' + row.num);
+          if (confirm('تم التقفيل. طباعة التقرير؟')) printReceipt([{ close: row }]);
+          go('close');
+        }, function () { b.disabled = false; });
+      };
+      $$('[data-print]', view).forEach(function (b) {
+        b.onclick = function () { printReceipt([{ close: d.history.filter(function (c) { return c.num === Number(b.dataset.print); })[0] }]); };
+      });
+    });
   };
 
   R.floor = function () {

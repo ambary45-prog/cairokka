@@ -209,3 +209,48 @@ function shift_(a, role) {
     open: r2_(readTable_('orders').reduce(function (t, o) { return t + o.qty * o.price; }, 0))
   };
 }
+
+/* ---------- تقفيل الوردية والخزنة (المدير فقط: ليست ضمن صلاحيات أي مستخدم آخر) ---------- */
+
+/** ما تم منذ آخر تقفيل. أول تقفيل يشمل اليوم وأمس */
+function closing_() {
+  var day = now_().date;
+  var closes = readTable_('closes').sort(function (a, b) { return b.num - a.num; });
+  var last = closes[0] || null;
+  var bills = billsOf_(readTable_('bills').filter(function (b) { return last ? b.bill > last.lastBill : b.date >= addDays_(day, -1); }));
+  var sum = function (how) { return r2_(bills.reduce(function (t, b) { return t + (b.payment === how ? b.total : 0); }, 0)); };
+  var since = last ? last.date + ' ' + last.time : addDays_(day, -1);
+  var orders = readTable_('orders'), busy = {};
+  orders.forEach(function (o) { busy[o.table] = true; });
+  var removed = readTable_('voids').filter(function (v) { return (v.date + ' ' + v.time) >= since; });
+  return {
+    last: last, history: closes.slice(0, 30),
+    bills: bills.length, lastBill: bills.reduce(function (m, b) { return Math.max(m, b.number); }, last ? last.lastBill : 0),
+    cash: sum('نقدي'), card: sum('فيزا'),
+    openTables: Object.keys(busy).length, open: r2_(orders.reduce(function (t, o) { return t + o.qty * o.price; }, 0)),
+    removed: r2_(removed.reduce(function (t, v) { return t + v.amount; }, 0))
+  };
+}
+
+function closeShift_(a) {
+  var c = closing_();
+  if (parseNum_(a.lastBill) !== c.lastBill) throw new Error('تم دفع شيكات جديدة، راجع الأرقام ثم أعد التقفيل');
+  function amount(v, label) {
+    var n = parseNum_(v);
+    if (n == null || n < 0) throw new Error('أدخل ' + label);
+    return r2_(n);
+  }
+  var float = amount(a.float, 'رصيد البداية'), expenses = amount(a.expenses || 0, 'المصروفات');
+  var counted = amount(a.counted, 'المبلغ المعدود في الدرج'), handed = amount(a.handed || 0, 'المبلغ المورد للخزنة');
+  var expNote = String(a.expNote || '').trim().slice(0, 120), note = String(a.note || '').trim().slice(0, 200);
+  if (expenses > 0 && !expNote) throw new Error('اكتب بيان المصروفات');
+  if (handed > counted) throw new Error('المورد للخزنة أكبر من المبلغ المعدود');
+  var expected = r2_(float + c.cash - expenses), at = now_();
+  var row = {
+    num: (c.last ? c.last.num : 0) + 1, date: at.date, time: at.time, lastBill: c.lastBill, bills: c.bills, cash: c.cash, card: c.card,
+    float: float, expenses: expenses, expNote: expNote, expected: expected, counted: counted, diff: r2_(counted - expected),
+    handed: handed, left: r2_(counted - handed), note: note
+  };
+  writeTable_('closes', readTable_('closes').concat([row]));
+  return row;
+}
